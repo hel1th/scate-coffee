@@ -1,0 +1,630 @@
+openapi: 3.0.3
+info:
+  title: Coffee Shop API
+  version: 0.2.0
+  description: Управление меню и заказами сети кофеен.
+
+tags:
+  - name: Menu
+    description: Каталог позиций меню.
+  - name: Orders
+    description: Оформление, просмотр и отмена заказов.
+
+paths:
+  /menu:
+    get:
+      tags: [Menu]
+      operationId: listMenuItems
+      summary: Получить список позиций меню
+      description: >
+        Если фильтр по доступности пропущен, возвращаются все позиции.
+        При равных значениях ключа сортировки позиции упорядочиваются по id по возрастанию.
+      parameters:
+        - name: is_available
+          in: query
+          schema:
+            type: boolean
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [id, name, price]
+            default: id
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: asc
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Страница списка. Если позиций нет, возвращается пустой массив.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MenuItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Menu]
+      operationId: createMenuItem
+      summary: Создать позицию меню
+      requestBody:
+        $ref: '#/components/requestBodies/MenuItemWrite'
+      responses:
+        '201':
+          description: Позиция создана.
+          headers:
+            Location:
+              required: true
+              description: Путь к созданной позиции.
+              schema:
+                type: string
+                example: /menu/42
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MenuItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /menu/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/MenuItemId'
+    get:
+      tags: [Menu]
+      operationId: getMenuItem
+      summary: Получить позицию меню
+      responses:
+        '200':
+          $ref: '#/components/responses/MenuItemFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/MenuItemNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags: [Menu]
+      operationId: updateMenuItem
+      summary: Заменить данные позиции меню
+      description: Пропущенные описание и пищевая ценность очищаются.
+      requestBody:
+        $ref: '#/components/requestBodies/MenuItemWrite'
+      responses:
+        '200':
+          $ref: '#/components/responses/MenuItemFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/MenuItemNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Menu]
+      operationId: deleteMenuItem
+      summary: Удалить позицию меню
+      description: >
+        Если позиция уже есть в составе заказа, её можно снять с продажи
+        через PUT, передав is_available со значением false.
+      responses:
+        '204':
+          description: Позиция удалена.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/MenuItemNotFound'
+        '409':
+          description: На позицию меню ссылается позиция заказа.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: menu_item_in_use
+                message: Позицию можно снять с продажи.
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /orders:
+    get:
+      tags: [Orders]
+      operationId: listOrders
+      summary: Получить список заказов
+      description: >
+        Все заданные фильтры применяются совместно. Заказы сортируются по
+        ordered_at, затем по id в том же направлении.
+      parameters:
+        - name: store_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/StoreId'
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/OrderStatus'
+        - name: ordered_from
+          in: query
+          description: Начало периода оформления включительно.
+          schema:
+            type: string
+            format: date-time
+        - name: ordered_to
+          in: query
+          description: Конец периода исключительно. Если заданы обе границы, конец должен быть позже начала.
+          schema:
+            type: string
+            format: date-time
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Страница сводок по заказам. При отсутствии заказов возвращается пустой массив.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrderSummary'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Orders]
+      operationId: createOrder
+      summary: Оформить заказ
+      description: >
+        Сервер фиксирует актуальные цены, рассчитывает суммы и сохраняет заказ,
+        позиции и бонусные операции в одной транзакции. Оформление не идемпотентно.
+        Повтор отправки после тайм-аута может создать второй заказ.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOrderRequest'
+            examples:
+              withoutCard:
+                summary: Заказ без карты
+                value:
+                  store_id: 1
+                  items:
+                    - menu_item_id: 42
+                      quantity: 2
+              withCard:
+                summary: Заказ со списанием баллов
+                value:
+                  store_id: 1
+                  loyalty_card_id: 7
+                  points_to_spend: 100
+                  items:
+                    - menu_item_id: 42
+                      quantity: 2
+      responses:
+        '201':
+          description: Заказ оформлен со статусом completed.
+          headers:
+            Location:
+              required: true
+              description: Путь к созданному заказу.
+              schema:
+                type: string
+                example: /orders/101
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+              example:
+                id: 101
+                store_id: 1
+                status: completed
+                ordered_at: '2026-12-02T11:30:00+03:00'
+                subtotal_kopecks: 50000
+                discount_kopecks: 0
+                total_kopecks: 50000
+                points_spent: 0
+                points_earned: 0
+                items:
+                  - id: 201
+                    menu_item_id: 42
+                    quantity: 2
+                    unit_price_kopecks: 25000
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: Позиция снята с продажи или баллов на карте недостаточно.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                unavailableItem:
+                  value:
+                    code: menu_item_unavailable
+                    message: Одна из позиций снята с продажи.
+                insufficientPoints:
+                  value:
+                    code: insufficient_points
+                    message: На карте недостаточно баллов для списания.
+        '415':
+          description: Для тела запроса требуется Content-Type application/json.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: unsupported_media_type
+                message: Отправьте запрос в формате application/json.
+        '422':
+          description: >
+            Допустимые коды ошибки: store_not_found, menu_item_not_found,
+            loyalty_card_not_found, loyalty_card_required и discount_exceeds_subtotal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: loyalty_card_required
+                message: Для списания баллов укажите карту.
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /orders/{id}:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    get:
+      tags: [Orders]
+      operationId: getOrder
+      summary: Получить заказ с позициями
+      responses:
+        '200':
+          $ref: '#/components/responses/OrderFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/OrderNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /orders/{id}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    post:
+      tags: [Orders]
+      operationId: cancelOrder
+      summary: Отменить оформленный заказ
+      description: >
+        Отмена меняет статус и сторнирует бонусные операции одной транзакцией.
+        Состав, цены и суммы при оформлении сохраняются в истории.
+        Повторная отмена возвращает конфликт без изменения данных.
+      responses:
+        '200':
+          description: Заказ со статусом cancelled и исходными ценами и суммами.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/OrderNotFound'
+        '409':
+          description: Заказ уже отменён либо сторнирование уведёт баланс карты в минус.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              examples:
+                alreadyCancelled:
+                  value:
+                    code: order_already_cancelled
+                    message: Заказ уже отменён.
+                insufficientPoints:
+                  value:
+                    code: insufficient_points_for_cancellation
+                    message: Для отмены заказа на карте недостаточно баллов.
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  parameters:
+    OrderId:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/OrderId'
+
+  requestBodies:
+    MenuItemWrite:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MenuItemInput'
+          example:
+            name: Капучино
+            description: Эспрессо с молоком, 250 мл.
+            price_kopecks: 25000
+            is_available: true
+
+  responses:
+    OrderFound:
+      description: Оформленный или отменённый заказ с позициями.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Order'
+    OrderNotFound:
+      description: Заказ не найден.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: order_not_found
+            message: Заказ не найден.
+    MenuItemFound:
+      description: Текущее состояние позиции меню.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/MenuItem'
+    BadRequest:
+      description: Некорректные параметры запроса или тело запроса.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: invalid_request
+            message: Цена должна быть неотрицательной.
+    MenuItemNotFound:
+      description: Позиция меню не найдена.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: menu_item_not_found
+            message: Позиция меню не найдена.
+    InternalError:
+      description: Внутренняя ошибка сервера.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: internal_error
+            message: Внутренняя ошибка сервера.
+
+  schemas:
+    MenuItemId:
+      type: integer
+      format: int64
+      minimum: 1
+      example: 42
+    MenuPrice:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Цена в копейках.
+      example: 25000
+    MenuItem:
+      type: object
+      required: [id, name, price_kopecks, is_available]
+      properties:
+        id:
+          $ref: '#/components/schemas/MenuItemId'
+        name:
+          type: string
+          example: Капучино
+        description:
+          type: string
+          example: Эспрессо с молоком, 250 мл.
+        nutrition_facts:
+          type: string
+        price_kopecks:
+          $ref: '#/components/schemas/MenuPrice'
+        is_available:
+          type: boolean
+    MenuItemInput:
+      type: object
+      additionalProperties: false
+      required: [name, price_kopecks, is_available]
+      properties:
+        name:
+          type: string
+          pattern: '\S'
+        description:
+          type: string
+        nutrition_facts:
+          type: string
+        price_kopecks:
+          $ref: '#/components/schemas/MenuPrice'
+        is_available:
+          type: boolean
+    OrderId:
+      type: integer
+      format: int64
+      minimum: 1
+      example: 101
+    StoreId:
+      type: integer
+      format: int64
+      minimum: 1
+      example: 1
+    LoyaltyCardId:
+      type: integer
+      format: int64
+      minimum: 1
+      example: 7
+    OrderStatus:
+      type: string
+      enum: [completed, cancelled]
+    AmountKopecks:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Денежная сумма в копейках.
+    OrderItemQuantity:
+      type: integer
+      format: int32
+      minimum: 1
+    CreateOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [store_id, items]
+      properties:
+        store_id:
+          $ref: '#/components/schemas/StoreId'
+        loyalty_card_id:
+          $ref: '#/components/schemas/LoyaltyCardId'
+        points_to_spend:
+          type: integer
+          format: int32
+          minimum: 0
+          default: 0
+          description: Запрашиваемое списание. Для значения больше нуля требуется loyalty_card_id.
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CreateOrderItem'
+    CreateOrderItem:
+      type: object
+      additionalProperties: false
+      required: [menu_item_id, quantity]
+      properties:
+        menu_item_id:
+          $ref: '#/components/schemas/MenuItemId'
+        quantity:
+          $ref: '#/components/schemas/OrderItemQuantity'
+    OrderSummary:
+      type: object
+      required: [id, store_id, status, ordered_at, total_kopecks]
+      properties:
+        id:
+          $ref: '#/components/schemas/OrderId'
+        store_id:
+          $ref: '#/components/schemas/StoreId'
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        ordered_at:
+          type: string
+          format: date-time
+        total_kopecks:
+          allOf:
+            - $ref: '#/components/schemas/AmountKopecks'
+          description: Сумма к оплате при оформлении после вычета бонусной скидки.
+    Order:
+      allOf:
+        - $ref: '#/components/schemas/OrderSummary'
+        - type: object
+          required: [subtotal_kopecks, discount_kopecks, points_spent, points_earned, items]
+          properties:
+            loyalty_card_id:
+              $ref: '#/components/schemas/LoyaltyCardId'
+            subtotal_kopecks:
+              allOf:
+                - $ref: '#/components/schemas/AmountKopecks'
+              description: Сумма по позициям до применения бонусной скидки.
+            discount_kopecks:
+              allOf:
+                - $ref: '#/components/schemas/AmountKopecks'
+              description: Скидка за списанные баллы при оформлении.
+            points_spent:
+              type: integer
+              format: int32
+              minimum: 0
+              description: Сколько баллов списано при оформлении.
+            points_earned:
+              type: integer
+              format: int32
+              minimum: 0
+              description: Сколько баллов начислено при оформлении.
+            items:
+              type: array
+              minItems: 1
+              items:
+                $ref: '#/components/schemas/OrderItem'
+    OrderItem:
+      type: object
+      required: [id, menu_item_id, quantity, unit_price_kopecks]
+      properties:
+        id:
+          type: integer
+          format: int64
+          minimum: 1
+        menu_item_id:
+          $ref: '#/components/schemas/MenuItemId'
+        quantity:
+          $ref: '#/components/schemas/OrderItemQuantity'
+        unit_price_kopecks:
+          allOf:
+            - $ref: '#/components/schemas/AmountKopecks'
+          description: Цена единицы, зафиксированная при оформлении.
+    ApiError:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          enum:
+            - invalid_request
+            - menu_item_not_found
+            - menu_item_in_use
+            - internal_error
+            - order_not_found
+            - store_not_found
+            - loyalty_card_not_found
+            - loyalty_card_required
+            - menu_item_unavailable
+            - insufficient_points
+            - discount_exceeds_subtotal
+            - unsupported_media_type
+            - order_already_cancelled
+            - insufficient_points_for_cancellation
+        message:
+          type: string
