@@ -1,6 +1,8 @@
+-- +goose Up
+
 CREATE TABLE IF NOT EXISTS positions (
-    id            BIGSERIAL      PRIMARY KEY,
-    name          TEXT           NOT NULL UNIQUE,
+    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name          VARCHAR(100)   NOT NULL UNIQUE,
     current_rate  NUMERIC(10, 2) NOT NULL CHECK (current_rate >= 0)
 );
 
@@ -8,10 +10,10 @@ COMMENT ON TABLE positions IS 'Должности сотрудников';
 COMMENT ON COLUMN positions.current_rate IS 'Текущая ставка';
 
 CREATE TABLE IF NOT EXISTS employees (
-    id              BIGSERIAL   PRIMARY KEY,
-    full_name       TEXT        NOT NULL,
-    position_id     BIGINT      NOT NULL REFERENCES positions(id) ON DELETE RESTRICT,
-    hiring_day      DATE        NOT NULL,
+    id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    full_name       VARCHAR(150)  NOT NULL,
+    position_id     BIGINT        NOT NULL REFERENCES positions(id) ON DELETE RESTRICT,
+    hiring_day      DATE          NOT NULL,
     dismissal_date  DATE,
     
     CONSTRAINT chk_hiring_not_future CHECK (hiring_day <= CURRENT_DATE),
@@ -27,11 +29,11 @@ COMMENT ON TABLE employees IS 'Сотрудники сети';
 COMMENT ON COLUMN employees.dismissal_date IS 'Дата увольнения (NULL если работает)';
 
 CREATE TABLE IF NOT EXISTS stores (
-    id              BIGSERIAL    PRIMARY KEY,
-    address         TEXT         NOT NULL,
-    start_time      TEXT         NOT NULL,
-    end_time        TEXT         NOT NULL,
-    supervisor_id   BIGINT       REFERENCES employees(id) ON DELETE SET NULL
+    id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    address         VARCHAR(255)  NOT NULL,
+    start_time      VARCHAR(20)   NOT NULL,
+    end_time        VARCHAR(20)   NOT NULL,
+    supervisor_id   BIGINT        REFERENCES employees(id) ON DELETE SET NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_stores_supervisor ON stores (supervisor_id);
@@ -41,7 +43,7 @@ COMMENT ON COLUMN stores.start_time IS 'Начало работы точки';
 COMMENT ON COLUMN stores.end_time IS 'Окончание работы точки';
 
 CREATE TABLE IF NOT EXISTS shifts (
-    id              BIGSERIAL      PRIMARY KEY,
+    id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     store_id        BIGINT         NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
     employee_id     BIGINT         NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
     start_time      TIMESTAMPTZ    NOT NULL,
@@ -58,10 +60,10 @@ CREATE INDEX IF NOT EXISTS idx_shifts_time ON shifts (start_time, end_time);
 COMMENT ON TABLE shifts IS 'Рабочие смены сотрудников';
 
 CREATE TABLE IF NOT EXISTS menu (
-    id              BIGSERIAL        PRIMARY KEY,
-    name            TEXT             NOT NULL UNIQUE,
+    id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name            VARCHAR(100)     NOT NULL UNIQUE,
     description     TEXT,
-    nutrition_facts TEXT,
+    nutrition_facts VARCHAR(100),
     price           NUMERIC(10, 2)   NOT NULL CHECK (price >= 0),
     is_available    BOOLEAN          NOT NULL DEFAULT TRUE
 );
@@ -72,9 +74,9 @@ COMMENT ON TABLE menu IS 'Меню кофейни';
 COMMENT ON COLUMN menu.price IS 'Текущая цена позиции';
 
 CREATE TABLE IF NOT EXISTS loyalty_cards (
-    id            BIGSERIAL   PRIMARY KEY,
-    card_number   TEXT        NOT NULL UNIQUE,
-    holder_name   TEXT        NOT NULL,
+    id            BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    card_number   VARCHAR(20)    NOT NULL UNIQUE,
+    holder_name   VARCHAR(150)   NOT NULL,
     birth_date    DATE,
     
     CONSTRAINT chk_card_number_not_empty CHECK (card_number <> '')
@@ -83,10 +85,10 @@ CREATE TABLE IF NOT EXISTS loyalty_cards (
 COMMENT ON TABLE loyalty_cards IS 'Карты лояльности клиентов';
 
 CREATE TABLE IF NOT EXISTS orders (
-    id                BIGSERIAL      PRIMARY KEY,
+    id                BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     store_id          BIGINT         NOT NULL REFERENCES stores(id) ON DELETE RESTRICT,
     loyalty_card_id   BIGINT         REFERENCES loyalty_cards(id) ON DELETE SET NULL,
-    status            TEXT           NOT NULL CHECK (status IN ('draft', 'completed', 'cancelled')),
+    status            VARCHAR(20)    NOT NULL CHECK (status IN ('draft', 'completed', 'cancelled')),
     ordered_at        TIMESTAMPTZ
 
 CREATE INDEX IF NOT EXISTS idx_orders_store ON orders (store_id);
@@ -97,7 +99,7 @@ COMMENT ON TABLE orders IS 'Заказы клиентов';
 COMMENT ON COLUMN orders.ordered_at IS 'Время оформления заказа';
 
 CREATE TABLE IF NOT EXISTS order_items (
-    id              BIGSERIAL        PRIMARY KEY,
+    id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     order_id        BIGINT           NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
     menu_item_id    BIGINT           NOT NULL REFERENCES menu(id) ON DELETE RESTRICT,
     quantity        INTEGER          NOT NULL CHECK (quantity > 0),
@@ -113,9 +115,9 @@ COMMENT ON TABLE order_items IS 'Позиции в заказах';
 COMMENT ON COLUMN order_items.unit_price IS 'Цена единицы на момент продажи';
 
 CREATE TABLE IF NOT EXISTS bonus_movements (
-    id                      BIGSERIAL      PRIMARY KEY,
+    id                      BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     order_id                BIGINT         NOT NULL REFERENCES orders(id) ON DELETE RESTRICT,
-    kind                    TEXT           NOT NULL CHECK (kind IN ('earn', 'spend', 'reversal')),
+    kind                    VARCHAR(20)    NOT NULL CHECK (kind IN ('earn', 'spend', 'reversal')),
     points_delta            INTEGER        NOT NULL,
     created_at              TIMESTAMPTZ    NOT NULL DEFAULT now(),
     reverses_movement_id    BIGINT         UNIQUE REFERENCES bonus_movements(id) ON DELETE RESTRICT,
@@ -135,12 +137,12 @@ COMMENT ON COLUMN bonus_movements.reverses_movement_id IS 'ID движения, 
 
 -- Аудит-лог
 CREATE TABLE IF NOT EXISTS audit_log (
-    id              BIGSERIAL      PRIMARY KEY,
-    entity_name     TEXT           NOT NULL,
+    id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    entity_name     VARCHAR(50)    NOT NULL,
     entity_id       BIGINT         NOT NULL,
-    operation       TEXT           NOT NULL CHECK (operation IN ('INSERT', 'UPDATE', 'DELETE')),
+    operation       VARCHAR(10)    NOT NULL CHECK (operation IN ('INSERT', 'UPDATE', 'DELETE')),
     changed_at      TIMESTAMPTZ    NOT NULL DEFAULT now(),
-    database_user   TEXT           NOT NULL DEFAULT current_user,
+    database_user   VARCHAR(63)    NOT NULL DEFAULT current_user,
     old_data        JSONB,
     new_data        JSONB
 );
@@ -150,3 +152,16 @@ CREATE INDEX IF NOT EXISTS idx_audit_changed_at ON audit_log (changed_at DESC);
 
 COMMENT ON TABLE audit_log IS 'Журнал изменений критичных сущностей';
 COMMENT ON COLUMN audit_log.entity_name IS 'Имя таблицы (orders или menu)';
+
+-- +goose Down
+
+DROP TABLE IF EXISTS audit_log;
+DROP TABLE IF EXISTS bonus_movements;
+DROP TABLE IF EXISTS order_items;
+DROP TABLE IF EXISTS orders;
+DROP TABLE IF EXISTS loyalty_cards;
+DROP TABLE IF EXISTS menu;
+DROP TABLE IF EXISTS shifts;
+DROP TABLE IF EXISTS stores;
+DROP TABLE IF EXISTS employees;
+DROP TABLE IF EXISTS positions;
