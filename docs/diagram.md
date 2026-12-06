@@ -5,7 +5,8 @@ erDiagram
     stores {
         bigint id PK
         text address
-        text work_time "режим работы точки"
+        text start_time "начало работы точки"
+        text end_time "окончание работы точки"
         bigint supervisor_id FK
     }
 
