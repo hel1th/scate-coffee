@@ -31,8 +31,8 @@ COMMENT ON COLUMN employees.dismissal_date IS 'Дата увольнения (NU
 CREATE TABLE IF NOT EXISTS stores (
     id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     address         VARCHAR(255)  NOT NULL,
-    start_time      VARCHAR(20)   NOT NULL,
-    end_time        VARCHAR(20)   NOT NULL,
+    start_time      TIMETZ        NOT NULL,
+    end_time        TIMETZ        NOT NULL,
     supervisor_id   BIGINT        REFERENCES employees(id) ON DELETE SET NULL
 );
 
