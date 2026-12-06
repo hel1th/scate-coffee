@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS orders (
     loyalty_card_id   BIGINT         REFERENCES loyalty_cards(id) ON DELETE SET NULL,
     status            VARCHAR(20)    NOT NULL CHECK (status IN ('draft', 'completed', 'cancelled')),
     ordered_at        TIMESTAMPTZ
+);
 
 CREATE INDEX IF NOT EXISTS idx_orders_store ON orders (store_id);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status);
