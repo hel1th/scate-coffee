@@ -70,6 +70,7 @@ erDiagram
         text kind "earn, spend, reversal"
         integer points_delta "изменение баланса со знаком"
         timestamptz created_at
+        timestamptz available_at
         bigint reverses_movement_id FK, UK "заполняется для сторно"
     }
 
