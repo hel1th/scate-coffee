@@ -1,7 +1,17 @@
+x-postgres-client: &postgres-client
+  PGHOST: postgres
+  PGPORT: "5432"
+  PGDATABASE: ${POSTGRES_DB:-coffee_shop}
+  PGUSER: ${POSTGRES_USER:-coffee_shop}
+  PGPASSWORD: ${POSTGRES_PASSWORD:-coffee_shop}
+  PGSSLMODE: disable
+
 services:
   postgres:
     image: postgres:${POSTGRES_VER:-18}
     environment:
+      <<: *postgres-client
+      PGHOST: 127.0.0.1
       POSTGRES_DB: ${POSTGRES_DB:-coffee_shop}
       POSTGRES_USER: ${POSTGRES_USER:-coffee_shop}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-coffee_shop}
@@ -15,6 +25,33 @@ services:
       timeout: 3s
       retries: 15
       start_period: 10s
+
+  migrate:
+    image: ghcr.io/pressly/goose:v${GOOSE_VER:-3.30.0}
+    environment:
+      <<: *postgres-client
+      GOOSE_DRIVER: postgres
+      GOOSE_DBSTRING: sslmode=disable
+    volumes:
+      - ./migrations:/migrations:ro
+    command: ["-dir", "/migrations", "up"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build: .
+    environment: *postgres-client
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
 
 volumes:
   postgres_data:

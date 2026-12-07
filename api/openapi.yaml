@@ -11,6 +11,31 @@ tags:
     description: Оформление, просмотр и отмена заказов.
 
 paths:
+  /health:
+    get:
+      operationId: checkHealth
+      summary: Проверить состояние HTTP-сервиса
+      responses:
+        '200':
+          $ref: '#/components/responses/ServiceOK'
+
+  /ready:
+    get:
+      operationId: checkReadiness
+      summary: Проверить подключение к PostgreSQL
+      responses:
+        '200':
+          $ref: '#/components/responses/ServiceOK'
+        '503':
+          description: База данных недоступна.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: database_unavailable
+                message: База данных недоступна.
+
   /menu:
     get:
       tags: [Menu]
@@ -215,8 +240,11 @@ paths:
       operationId: createOrder
       summary: Оформить заказ
       description: >
+        Каждую позицию меню указывают один раз с нужным количеством.
         Сервер фиксирует актуальные цены, рассчитывает суммы и сохраняет заказ,
-        позиции и бонусные операции в одной транзакции. Оформление не идемпотентно.
+        позиции и бонусные операции в одной транзакции. При списании учитывается
+        только доступный баланс. Баллы за новый заказ становятся доступны через
+        час после оформления, если заказ не отменён. Оформление не идемпотентно.
         Повтор отправки после тайм-аута может создать второй заказ.
       requestBody:
         required: true
@@ -255,30 +283,57 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Order'
-              example:
-                id: 101
-                store_id: 1
-                status: completed
-                ordered_at: '2026-12-02T11:30:00+03:00'
-                subtotal_kopecks: 50000
-                discount_kopecks: 0
-                total_kopecks: 50000
-                points_spent: 0
-                points_earned: 0
-                items:
-                  - id: 201
-                    menu_item_id: 42
-                    quantity: 2
-                    unit_price_kopecks: 25000
+              examples:
+                withoutCard:
+                  summary: Заказ без карты
+                  value:
+                    id: 101
+                    store_id: 1
+                    status: completed
+                    ordered_at: '2026-12-02T11:30:00+03:00'
+                    subtotal_kopecks: 50000
+                    discount_kopecks: 0
+                    total_kopecks: 50000
+                    points_spent: 0
+                    points_to_earn: 0
+                    points_available_at: null
+                    items:
+                      - id: 201
+                        menu_item_id: 42
+                        quantity: 2
+                        unit_price_kopecks: 25000
+                withCard:
+                  summary: Заказ с отложенным начислением баллов
+                  value:
+                    id: 102
+                    store_id: 1
+                    loyalty_card_id: 7
+                    status: completed
+                    ordered_at: '2026-12-02T11:30:00+03:00'
+                    subtotal_kopecks: 50000
+                    discount_kopecks: 10000
+                    total_kopecks: 40000
+                    points_spent: 100
+                    points_to_earn: 20
+                    points_available_at: '2026-12-02T12:30:00+03:00'
+                    items:
+                      - id: 202
+                        menu_item_id: 42
+                        quantity: 2
+                        unit_price_kopecks: 25000
         '400':
           $ref: '#/components/responses/BadRequest'
         '409':
-          description: Позиция снята с продажи или баллов на карте недостаточно.
+          description: Точка закрыта, позиция снята с продажи или доступных баллов на карте недостаточно.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
               examples:
+                closedStore:
+                  value:
+                    code: store_closed
+                    message: Точка закрыта.
                 unavailableItem:
                   value:
                     code: menu_item_unavailable
@@ -309,6 +364,15 @@ paths:
                 message: Для списания баллов укажите карту.
         '500':
           $ref: '#/components/responses/InternalError'
+        '501':
+          description: Списание баллов ещё недоступно в текущей реализации.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: points_spending_unavailable
+                message: Списание баллов пока недоступно.
 
   /orders/{id}:
     parameters:
@@ -336,7 +400,12 @@ paths:
       summary: Отменить оформленный заказ
       description: >
         Отмена меняет статус и сторнирует бонусные операции одной транзакцией.
-        Состав, цены и суммы при оформлении сохраняются в истории.
+        Списанные при оформлении баллы возвращаются сразу. При отмене до срока
+        начисления баллы за заказ так и не становятся доступны. Если баллы уже
+        стали доступны, начисление сторнируется сразу. Если после возврата списанных
+        баллов и сторно начисления баланс оказался бы отрицательным, сервер
+        отклоняет отмену целиком. Исходные позиции, цены, суммы и параметры
+        начисления сохраняются в истории.
         Повторная отмена возвращает конфликт без изменения данных.
       responses:
         '200':
@@ -390,6 +459,17 @@ components:
             is_available: true
 
   responses:
+    ServiceOK:
+      description: Проверка пройдена.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status:
+                type: string
+                enum: [ok]
     OrderFound:
       description: Оформленный или отменённый заказ с позициями.
       content:
@@ -562,7 +642,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/OrderSummary'
         - type: object
-          required: [subtotal_kopecks, discount_kopecks, points_spent, points_earned, items]
+          required: [subtotal_kopecks, discount_kopecks, points_spent, points_to_earn, points_available_at, items]
           properties:
             loyalty_card_id:
               $ref: '#/components/schemas/LoyaltyCardId'
@@ -579,11 +659,20 @@ components:
               format: int32
               minimum: 0
               description: Сколько баллов списано при оформлении.
-            points_earned:
+            points_to_earn:
               type: integer
               format: int32
               minimum: 0
-              description: Сколько баллов начислено при оформлении.
+              description: Количество баллов, запланированное при оформлении. Для заказа без начисления равно 0.
+            points_available_at:
+              type: string
+              format: date-time
+              nullable: true
+              description: >
+                Время, с которого баллы за заказ доступны для списания при статусе
+                completed. Равно ordered_at плюс один час. Для заказа без начисления
+                равно null. У отменённого заказа поле сохраняет исходное время для
+                истории.
             items:
               type: array
               minItems: 1
@@ -616,12 +705,15 @@ components:
             - menu_item_not_found
             - menu_item_in_use
             - internal_error
+            - database_unavailable
             - order_not_found
             - store_not_found
+            - store_closed
             - loyalty_card_not_found
             - loyalty_card_required
             - menu_item_unavailable
             - insufficient_points
+            - points_spending_unavailable
             - discount_exceeds_subtotal
             - unsupported_media_type
             - order_already_cancelled
