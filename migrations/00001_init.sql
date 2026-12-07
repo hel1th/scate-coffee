@@ -121,6 +121,7 @@ CREATE TABLE IF NOT EXISTS bonus_movements (
     kind                    VARCHAR(20)    NOT NULL CHECK (kind IN ('earn', 'spend', 'reversal')),
     points_delta            INTEGER        NOT NULL,
     created_at              TIMESTAMPTZ    NOT NULL DEFAULT now(),
+    available_at            TIMESTAMPTZ    NOT NULL,
     reverses_movement_id    BIGINT         UNIQUE REFERENCES bonus_movements(id) ON DELETE RESTRICT,
     
     CONSTRAINT chk_points_sign CHECK (
