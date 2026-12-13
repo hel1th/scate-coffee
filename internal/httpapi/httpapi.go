@@ -26,7 +26,7 @@ func New(menu *usecase.Menu, orders *usecase.Orders, cards *usecase.Cards, ping 
 	router := chi.NewRouter()
 	router.Use(middleware.GetHead)
 
-	router.Get("/health", a.health)
+	router.Get("/healthz", a.health)
 	router.Get("/ready", a.ready)
 
 	router.Get("/menu", a.listMenu)
