@@ -109,6 +109,10 @@ paths:
                 $ref: '#/components/schemas/MenuItem'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/MenuNameTaken'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -146,6 +150,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/MenuItemNotFound'
+        '409':
+          $ref: '#/components/responses/MenuNameTaken'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/InternalError'
     delete:
@@ -170,7 +178,7 @@ paths:
                 $ref: '#/components/schemas/ApiError'
               example:
                 code: menu_item_in_use
-                message: Позицию можно снять с продажи.
+                message: Позиция входит в заказ. Её можно снять с продажи.
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -343,14 +351,7 @@ paths:
                     code: insufficient_points
                     message: На карте недостаточно баллов для списания.
         '415':
-          description: Для тела запроса требуется Content-Type application/json.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-              example:
-                code: unsupported_media_type
-                message: Отправьте запрос в формате application/json.
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           description: >
             Допустимые коды ошибки: store_not_found, menu_item_not_found,
@@ -500,6 +501,24 @@ components:
           example:
             code: invalid_request
             message: Цена должна быть неотрицательной.
+    MenuNameTaken:
+      description: Позиция с таким названием уже существует.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: menu_name_taken
+            message: Позиция с таким названием уже существует.
+    UnsupportedMediaType:
+      description: Требуется Content-Type application/json.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: unsupported_media_type
+            message: Отправьте запрос в формате application/json.
     MenuItemNotFound:
       description: Позиция меню не найдена.
       content:
@@ -529,6 +548,7 @@ components:
       type: integer
       format: int64
       minimum: 0
+      maximum: 9999999999
       description: Цена в копейках.
       example: 25000
     MenuItem:
@@ -539,12 +559,14 @@ components:
           $ref: '#/components/schemas/MenuItemId'
         name:
           type: string
+          maxLength: 100
           example: Капучино
         description:
           type: string
           example: Эспрессо с молоком, 250 мл.
         nutrition_facts:
           type: string
+          maxLength: 100
         price_kopecks:
           $ref: '#/components/schemas/MenuPrice'
         is_available:
@@ -556,11 +578,13 @@ components:
       properties:
         name:
           type: string
+          maxLength: 100
           pattern: '\S'
         description:
           type: string
         nutrition_facts:
           type: string
+          maxLength: 100
         price_kopecks:
           $ref: '#/components/schemas/MenuPrice'
         is_available:
@@ -704,6 +728,7 @@ components:
             - invalid_request
             - menu_item_not_found
             - menu_item_in_use
+            - menu_name_taken
             - internal_error
             - database_unavailable
             - order_not_found

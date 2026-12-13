@@ -64,17 +64,38 @@ WHERE o.id = $1
     AND lines.items IS NOT NULL
 `
 
-const menuQuery = `
-SELECT
+const menuColumns = `
     id,
     name,
     description,
     nutrition_facts,
     (price * 100)::bigint AS price_kopecks,
-    is_available
+    is_available`
+
+const menuQuery = `
+SELECT ` + menuColumns + `
 FROM menu
 WHERE ($1::boolean IS NULL OR is_available = $1)
 ORDER BY %s
 LIMIT $2
 OFFSET $3
 `
+
+const menuItemByID = `SELECT ` + menuColumns + ` FROM menu WHERE id = $1`
+
+const insertMenuItem = `
+INSERT INTO menu (name, description, nutrition_facts, price, is_available)
+VALUES ($1, $2, $3, $4::bigint / 100.0, $5)
+RETURNING ` + menuColumns
+
+const updateMenuItem = `
+UPDATE menu
+SET name = $1,
+    description = $2,
+    nutrition_facts = $3,
+    price = $4::bigint / 100.0,
+    is_available = $5
+WHERE id = $6
+RETURNING ` + menuColumns
+
+const deleteMenuItem = `DELETE FROM menu WHERE id = $1`

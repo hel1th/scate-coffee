@@ -13,6 +13,7 @@ import (
 
 	"github.com/hel1th/scate-coffee/internal/httpapi"
 	"github.com/hel1th/scate-coffee/internal/postgres"
+	"github.com/hel1th/scate-coffee/internal/usecase"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -43,9 +44,11 @@ func run() error {
 	if addr == "" {
 		addr = ":8080"
 	}
+	store := postgres.New(pool)
+	handler := httpapi.New(usecase.NewMenu(store), usecase.NewOrders(store), pool.Ping)
 	server := &http.Server{
 		Addr:              addr,
-		Handler:           httpapi.New(postgres.New(pool)),
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,

@@ -1,75 +1,22 @@
 package httpapi
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"mime"
 	"net/http"
 	"strconv"
 
-	"github.com/hel1th/scate-coffee/internal/postgres"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/go-chi/chi/v5"
+	"github.com/hel1th/scate-coffee/internal/domain"
+	"github.com/hel1th/scate-coffee/internal/usecase"
 )
 
-type createOrderRequest struct {
-	StoreID       int64                   `json:"store_id"`
-	LoyaltyCardID *int64                  `json:"loyalty_card_id"`
-	PointsToSpend int32                   `json:"points_to_spend"`
-	Items         []postgres.NewOrderItem `json:"items"`
-}
-
-func (request createOrderRequest) validationError() string {
-	if request.StoreID < 1 || len(request.Items) == 0 {
-		return "Укажите положительный store_id и хотя бы одну позицию заказа."
-	}
-	if request.LoyaltyCardID != nil && *request.LoyaltyCardID < 1 {
-		return "loyalty_card_id должен быть положительным целым числом."
-	}
-	if request.PointsToSpend < 0 {
-		return "points_to_spend должен быть неотрицательным целым числом."
-	}
-	seen := make(map[int64]bool, len(request.Items))
-	for _, item := range request.Items {
-		if item.MenuItemID < 1 || item.Quantity < 1 {
-			return "menu_item_id и quantity должны быть положительными целыми числами."
-		}
-		if seen[item.MenuItemID] {
-			return "Укажите каждую позицию меню один раз, с нужным количеством."
-		}
-		seen[item.MenuItemID] = true
-	}
-	return ""
-}
-
 func (a *api) createOrder(w http.ResponseWriter, r *http.Request) {
-	contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if contentType != "application/json" {
-		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Отправьте запрос в формате application/json.")
+	var request domain.NewOrder
+	if !readJSON(w, r, &request, "Тело запроса должно содержать один JSON-объект по схеме заказа.") {
 		return
 	}
-	var request createOrderRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&request); err != nil || decoder.Decode(new(json.RawMessage)) != io.EOF {
-		badRequest(w, "Тело запроса должно содержать один JSON-объект по схеме заказа.")
-		return
-	}
-	if message := request.validationError(); message != "" {
-		badRequest(w, message)
-		return
-	}
-	if request.PointsToSpend > 0 {
-		if request.LoyaltyCardID == nil {
-			writeError(w, http.StatusUnprocessableEntity, "loyalty_card_required", "Для списания баллов укажите карту.")
-			return
-		}
-		writeError(w, http.StatusNotImplemented, "points_spending_unavailable", "Списание баллов пока недоступно.")
-		return
-	}
-	order, err := a.store.CreateOrder(r.Context(), request.StoreID, request.Items, request.LoyaltyCardID)
+	order, err := a.orders.Create(r.Context(), request)
 	if err != nil {
 		writeOrderError(w, r, err)
 		return
@@ -79,43 +26,43 @@ func (a *api) createOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) order(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id < 1 {
-		badRequest(w, "id заказа должен быть положительным целым числом.")
-		return
-	}
-	order, err := a.store.Order(r.Context(), id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "order_not_found", "Заказ не найден.")
-		return
-	}
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
-		internalError(w, r, err)
+		badRequest(w, usecase.ErrInvalidOrderID.Error())
+		return
+	}
+	order, err := a.orders.Get(r.Context(), id)
+	if err != nil {
+		writeOrderError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, order)
 }
 
 func writeOrderError(w http.ResponseWriter, r *http.Request, err error) {
-	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) {
-		internalError(w, r, err)
-		return
-	}
-	switch pgErr.Code {
-	case "CF001":
+	var invalid usecase.ValidationError
+	switch {
+	case errors.As(err, &invalid):
+		badRequest(w, invalid.Error())
+	case errors.Is(err, domain.ErrOrderNotFound):
+		writeError(w, http.StatusNotFound, "order_not_found", "Заказ не найден.")
+	case errors.Is(err, domain.ErrLoyaltyCardRequired):
+		writeError(w, http.StatusUnprocessableEntity, "loyalty_card_required", "Для списания баллов укажите карту.")
+	case errors.Is(err, domain.ErrPointsSpendingUnavailable):
+		writeError(w, http.StatusNotImplemented, "points_spending_unavailable", "Списание баллов пока недоступно.")
+	case errors.Is(err, domain.ErrStoreNotFound):
 		writeError(w, http.StatusUnprocessableEntity, "store_not_found", "Точка не найдена.")
-	case "CF002":
+	case errors.Is(err, domain.ErrStoreClosed):
 		writeError(w, http.StatusConflict, "store_closed", "Точка закрыта.")
-	case "CF003":
+	case errors.Is(err, domain.ErrMenuItemNotFound):
 		writeError(w, http.StatusUnprocessableEntity, "menu_item_not_found", "Позиция меню не найдена.")
-	case "CF004":
+	case errors.Is(err, domain.ErrMenuItemUnavailable):
 		writeError(w, http.StatusConflict, "menu_item_unavailable", "Одна из позиций снята с продажи.")
-	case "CF005":
+	case errors.Is(err, domain.ErrLoyaltyCardNotFound):
 		writeError(w, http.StatusUnprocessableEntity, "loyalty_card_not_found", "Карта лояльности не найдена.")
-	case "22023":
+	case errors.Is(err, domain.ErrInvalidOrder):
 		badRequest(w, "Некорректный состав заказа.")
-	case "22003":
+	case errors.Is(err, domain.ErrOrderOverflow):
 		badRequest(w, "Сумма заказа или баллы превышают допустимый предел.")
 	default:
 		internalError(w, r, err)
