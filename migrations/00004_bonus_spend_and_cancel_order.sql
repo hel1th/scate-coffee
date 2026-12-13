@@ -16,7 +16,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_loyalty_card ON orders (loyalty_card_id)
 -- Доступный баланс карты на момент p_at
 CREATE OR REPLACE FUNCTION loyalty_available_balance(
     p_card_id BIGINT,
-    p_at TIMESTAMPTZ DEFAULT now()
+    p_at TIMESTAMPTZ DEFAULT clock_timestamp()
 )
 RETURNS BIGINT
 LANGUAGE sql
@@ -32,8 +32,8 @@ $$;
 COMMENT ON FUNCTION loyalty_available_balance(BIGINT, TIMESTAMPTZ)
     IS 'Сумма движений бонусов карты, доступных на момент p_at';
 
--- Сигнатура меняется, старая версия удаляется
-DROP FUNCTION IF EXISTS place_order(BIGINT, order_item_input[], BIGINT);
+-- Сохраняем прежнюю функцию для отката
+ALTER FUNCTION place_order(BIGINT, order_item_input[], BIGINT) RENAME TO place_order_before_spending;
 
 -- Оформление заказа со списанием бонусов (1 балл = 1 валютная единица)
 CREATE OR REPLACE FUNCTION place_order(
@@ -47,7 +47,7 @@ LANGUAGE plpgsql
 AS $$
 DECLARE
     v_order_id BIGINT;
-    v_ordered_at TIMESTAMPTZ := now();
+    v_ordered_at TIMESTAMPTZ;
     v_store_start TIMETZ;
     v_store_end TIMETZ;
     v_item order_item_input;
@@ -73,9 +73,6 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION USING ERRCODE = 'CF001', MESSAGE = 'Store not found';
     END IF;
-    IF NOT (v_ordered_at::timetz BETWEEN v_store_start AND v_store_end) THEN
-        RAISE EXCEPTION USING ERRCODE = 'CF002', MESSAGE = 'Store is closed';
-    END IF;
 
     -- Блокировка карты до любых проверок баланса: параллельные операции по карте выстраиваются в очередь
     IF p_loyalty_card_id IS NOT NULL THEN
@@ -83,6 +80,12 @@ BEGIN
         IF NOT FOUND THEN
             RAISE EXCEPTION USING ERRCODE = 'CF005', MESSAGE = 'Loyalty card not found';
         END IF;
+    END IF;
+
+    -- Учитываем списания, завершившиеся за время ожидания блокировки
+    v_ordered_at := clock_timestamp();
+    IF NOT (v_ordered_at::timetz BETWEEN v_store_start AND v_store_end) THEN
+        RAISE EXCEPTION USING ERRCODE = 'CF002', MESSAGE = 'Store is closed';
     END IF;
 
     INSERT INTO orders (store_id, loyalty_card_id, status, ordered_at)
@@ -116,7 +119,7 @@ BEGIN
     -- Списание бонусов
     IF p_spend_points > 0 THEN
         IF p_spend_points > floor(v_total) THEN
-            RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'Bonus points exceed order total';
+            RAISE EXCEPTION USING ERRCODE = 'CF011', MESSAGE = 'Bonus points exceed order total';
         END IF;
         IF loyalty_available_balance(p_loyalty_card_id, v_ordered_at) < p_spend_points THEN
             RAISE EXCEPTION USING ERRCODE = 'CF006', MESSAGE = 'Insufficient bonus points';
@@ -148,7 +151,7 @@ RETURNS VOID
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    v_now TIMESTAMPTZ := now();
+    v_now TIMESTAMPTZ;
     v_status VARCHAR(20);
     v_card_id BIGINT;
     v_impact BIGINT;
@@ -161,13 +164,11 @@ BEGIN
     IF v_status = 'cancelled' THEN
         RAISE EXCEPTION USING ERRCODE = 'CF008', MESSAGE = 'Order is already cancelled';
     END IF;
-    IF v_ordered IS NOT NULL AND v_now > v_ordered + INTERVAL '10 minutes' THEN
-        RAISE EXCEPTION USING ERRCODE = 'CF010', MESSAGE = 'Cancellation window (10 minutes) has expired';
-    END IF;
 
     IF v_card_id IS NOT NULL THEN
         -- Блокировка карты до проверки баланса
         PERFORM 1 FROM loyalty_cards WHERE id = v_card_id FOR NO KEY UPDATE;
+        v_now := clock_timestamp();
 
         -- Как сторно изменит доступный баланс
         SELECT coalesce(sum(-bm.points_delta), 0) INTO v_impact
@@ -204,16 +205,22 @@ COMMENT ON FUNCTION cancel_order(BIGINT)
 
 DROP FUNCTION IF EXISTS cancel_order(BIGINT);
 DROP FUNCTION IF EXISTS place_order(BIGINT, order_item_input[], BIGINT, INTEGER);
+ALTER FUNCTION place_order_before_spending(BIGINT, order_item_input[], BIGINT) RENAME TO place_order;
 DROP FUNCTION IF EXISTS loyalty_available_balance(BIGINT, TIMESTAMPTZ);
 DROP INDEX IF EXISTS idx_orders_loyalty_card;
 
--- Вернуть старое ограничение получится, только если нет сторно с отрицательными баллами
+-- Сохраняем старые сторно, для новых записей действует прежняя проверка
 ALTER TABLE bonus_movements DROP CONSTRAINT IF EXISTS chk_points_sign;
 ALTER TABLE bonus_movements ADD CONSTRAINT chk_points_sign CHECK (
     (kind = 'spend' AND points_delta < 0) OR
     (kind IN ('earn', 'reversal') AND points_delta > 0)
-);
+) NOT VALID;
 
--- Старая версия place_order из 00002 не восстанавливается
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM bonus_movements WHERE kind = 'reversal' AND points_delta < 0) THEN
+        ALTER TABLE bonus_movements VALIDATE CONSTRAINT chk_points_sign;
+    END IF;
+END $$;
 
 -- +goose StatementEnd
