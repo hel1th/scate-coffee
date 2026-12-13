@@ -6,7 +6,7 @@ var (
 	ErrMenuItemNotFound = errors.New("menu item not found")
 	ErrMenuNameTaken    = errors.New("menu name already taken")
 	ErrMenuItemInUse    = errors.New("menu item is referenced by an order")
-	ErrInvalidText      = errors.New("invalid menu text")
+	ErrInvalidText      = errors.New("invalid text")
 )
 
 type MenuItem struct {
@@ -19,9 +19,7 @@ type MenuItem struct {
 }
 
 type MenuFilter struct {
-	Available  *bool
-	Sort       string
-	Descending bool
-	Limit      int
-	Offset     int64
+	Page
+	Available *bool
+	Sort      string
 }

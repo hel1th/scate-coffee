@@ -17,11 +17,12 @@ import (
 type api struct {
 	menu   *usecase.Menu
 	orders *usecase.Orders
+	cards  *usecase.Cards
 	ping   func(context.Context) error
 }
 
-func New(menu *usecase.Menu, orders *usecase.Orders, ping func(context.Context) error) http.Handler {
-	a := &api{menu: menu, orders: orders, ping: ping}
+func New(menu *usecase.Menu, orders *usecase.Orders, cards *usecase.Cards, ping func(context.Context) error) http.Handler {
+	a := &api{menu: menu, orders: orders, cards: cards, ping: ping}
 	router := chi.NewRouter()
 	router.Use(middleware.GetHead)
 
@@ -34,8 +35,18 @@ func New(menu *usecase.Menu, orders *usecase.Orders, ping func(context.Context) 
 	router.Put("/menu/{id}", a.updateMenuItem)
 	router.Delete("/menu/{id}", a.deleteMenuItem)
 
+	router.Get("/orders", a.listOrders)
 	router.Post("/orders", a.createOrder)
 	router.Get("/orders/{id}", a.order)
+	router.Post("/orders/{id}/cancel", a.cancelOrder)
+
+	router.Get("/loyalty-cards", a.listCards)
+	router.Post("/loyalty-cards", a.createCard)
+	router.Get("/loyalty-cards/{id}", a.card)
+	router.Put("/loyalty-cards/{id}", a.updateCard)
+	router.Delete("/loyalty-cards/{id}", a.deleteCard)
+	router.Get("/loyalty-cards/{id}/balance", a.cardBalance)
+	router.Get("/loyalty-cards/{id}/movements", a.cardMovements)
 	return router
 }
 

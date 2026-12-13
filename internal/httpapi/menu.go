@@ -5,16 +5,18 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/hel1th/scate-coffee/internal/domain"
 	"github.com/hel1th/scate-coffee/internal/usecase"
 )
 
 func (a *api) listMenu(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
-	filter := domain.MenuFilter{Sort: "id", Limit: 20}
+	page, ok := readPage(w, query, false)
+	if !ok {
+		return
+	}
+	filter := domain.MenuFilter{Page: page, Sort: "id"}
 	if query.Has("is_available") {
 		switch query.Get("is_available") {
 		case "true", "false":
@@ -27,32 +29,6 @@ func (a *api) listMenu(w http.ResponseWriter, r *http.Request) {
 	}
 	if query.Has("sort") {
 		filter.Sort = query.Get("sort")
-	}
-	if query.Has("order") {
-		switch query.Get("order") {
-		case "asc":
-		case "desc":
-			filter.Descending = true
-		default:
-			badRequest(w, "order должен быть asc или desc.")
-			return
-		}
-	}
-	if query.Has("limit") {
-		limit, err := strconv.Atoi(query.Get("limit"))
-		if err != nil {
-			badRequest(w, usecase.ErrInvalidLimit.Error())
-			return
-		}
-		filter.Limit = limit
-	}
-	if query.Has("offset") {
-		offset, err := strconv.ParseInt(query.Get("offset"), 10, 64)
-		if err != nil {
-			badRequest(w, usecase.ErrInvalidOffset.Error())
-			return
-		}
-		filter.Offset = offset
 	}
 	items, err := a.menu.List(r.Context(), filter)
 	if err != nil {
@@ -106,15 +82,6 @@ func readMenuItem(w http.ResponseWriter, r *http.Request) (domain.MenuItem, bool
 	}, true
 }
 
-func menuItemID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
-	if err != nil || id < 1 {
-		badRequest(w, usecase.ErrInvalidMenuID.Error())
-		return 0, false
-	}
-	return id, true
-}
-
 func (a *api) createMenuItem(w http.ResponseWriter, r *http.Request) {
 	input, ok := readMenuItem(w, r)
 	if !ok {
@@ -130,7 +97,7 @@ func (a *api) createMenuItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) menuItem(w http.ResponseWriter, r *http.Request) {
-	id, ok := menuItemID(w, r)
+	id, ok := pathID(w, r, usecase.ErrInvalidMenuID)
 	if !ok {
 		return
 	}
@@ -143,7 +110,7 @@ func (a *api) menuItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) updateMenuItem(w http.ResponseWriter, r *http.Request) {
-	id, ok := menuItemID(w, r)
+	id, ok := pathID(w, r, usecase.ErrInvalidMenuID)
 	if !ok {
 		return
 	}
@@ -161,7 +128,7 @@ func (a *api) updateMenuItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) deleteMenuItem(w http.ResponseWriter, r *http.Request) {
-	id, ok := menuItemID(w, r)
+	id, ok := pathID(w, r, usecase.ErrInvalidMenuID)
 	if !ok {
 		return
 	}

@@ -33,9 +33,4 @@ func TestCreateOrderChecksPointsBeforeSaving(t *testing.T) {
 	if _, err := orders.Create(t.Context(), input); !errors.Is(err, domain.ErrLoyaltyCardRequired) {
 		t.Fatalf("without card: got %v", err)
 	}
-	cardID := int64(7)
-	input.LoyaltyCardID = &cardID
-	if _, err := orders.Create(t.Context(), input); !errors.Is(err, domain.ErrPointsSpendingUnavailable) {
-		t.Fatalf("with card: got %v", err)
-	}
 }

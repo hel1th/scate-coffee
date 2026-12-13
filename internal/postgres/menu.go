@@ -18,11 +18,7 @@ func (s *Store) Menu(ctx context.Context, filter domain.MenuFilter) ([]domain.Me
 	case "price":
 		column = "price"
 	}
-	direction := "ASC"
-	if filter.Descending {
-		direction = "DESC"
-	}
-	orderBy := column + " " + direction
+	orderBy := column + " " + sortDirection(filter.Descending)
 	if column != "id" {
 		orderBy += ", id ASC"
 	}

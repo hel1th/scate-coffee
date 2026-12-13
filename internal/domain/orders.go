@@ -6,15 +6,17 @@ import (
 )
 
 var (
-	ErrOrderNotFound             = errors.New("order not found")
-	ErrStoreNotFound             = errors.New("store not found")
-	ErrStoreClosed               = errors.New("store closed")
-	ErrMenuItemUnavailable       = errors.New("menu item unavailable")
-	ErrLoyaltyCardNotFound       = errors.New("loyalty card not found")
-	ErrLoyaltyCardRequired       = errors.New("loyalty card required")
-	ErrPointsSpendingUnavailable = errors.New("points spending unavailable")
-	ErrInvalidOrder              = errors.New("invalid order items")
-	ErrOrderOverflow             = errors.New("order amount or points overflow")
+	ErrOrderNotFound                     = errors.New("order not found")
+	ErrStoreNotFound                     = errors.New("store not found")
+	ErrStoreClosed                       = errors.New("store closed")
+	ErrMenuItemUnavailable               = errors.New("menu item unavailable")
+	ErrLoyaltyCardRequired               = errors.New("loyalty card required")
+	ErrInsufficientPoints                = errors.New("insufficient points")
+	ErrDiscountExceedsSubtotal           = errors.New("discount exceeds subtotal")
+	ErrOrderAlreadyCancelled             = errors.New("order already cancelled")
+	ErrInsufficientPointsForCancellation = errors.New("insufficient points for cancellation")
+	ErrInvalidOrder                      = errors.New("invalid order items")
+	ErrOrderOverflow                     = errors.New("order amount or points overflow")
 )
 
 type NewOrder struct {
@@ -49,4 +51,19 @@ type Order struct {
 	PointsToEarn      int32       `json:"points_to_earn"`
 	PointsAvailableAt *time.Time  `json:"points_available_at"`
 	Items             []OrderItem `json:"items"`
+}
+
+type OrderFilter struct {
+	Page
+	Period
+	StoreID *int64
+	Status  *string
+}
+
+type OrderSummary struct {
+	ID           int64     `json:"id"`
+	StoreID      int64     `json:"store_id"`
+	Status       string    `json:"status"`
+	OrderedAt    time.Time `json:"ordered_at"`
+	TotalKopecks int64     `json:"total_kopecks"`
 }

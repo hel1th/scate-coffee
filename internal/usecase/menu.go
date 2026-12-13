@@ -27,8 +27,6 @@ func NewMenu(repo MenuRepository) *Menu {
 const (
 	ErrInvalidMenuID ValidationError = "id позиции меню должен быть положительным целым числом."
 	ErrInvalidPrice  ValidationError = "Укажите цену в копейках от 0 до 9999999999."
-	ErrInvalidLimit  ValidationError = "limit должен быть целым числом от 1 до 100."
-	ErrInvalidOffset ValidationError = "offset должен быть неотрицательным целым числом."
 )
 
 func (m *Menu) List(ctx context.Context, filter domain.MenuFilter) ([]domain.MenuItem, error) {
@@ -37,11 +35,8 @@ func (m *Menu) List(ctx context.Context, filter domain.MenuFilter) ([]domain.Men
 	default:
 		return nil, ValidationError("sort должен быть id, name или price.")
 	}
-	if filter.Limit < 1 || filter.Limit > 100 {
-		return nil, ErrInvalidLimit
-	}
-	if filter.Offset < 0 {
-		return nil, ErrInvalidOffset
+	if err := validatePage(filter.Page); err != nil {
+		return nil, err
 	}
 	return m.repo.Menu(ctx, filter)
 }

@@ -7,7 +7,9 @@ import (
 )
 
 type OrderRepository interface {
-	CreateOrder(ctx context.Context, storeID int64, items []domain.NewOrderItem, cardID *int64) (domain.Order, error)
+	CreateOrder(ctx context.Context, input domain.NewOrder) (domain.Order, error)
+	CancelOrder(ctx context.Context, id int64) (domain.Order, error)
+	Orders(ctx context.Context, filter domain.OrderFilter) ([]domain.OrderSummary, error)
 	Order(ctx context.Context, id int64) (domain.Order, error)
 }
 
@@ -32,13 +34,33 @@ func (o *Orders) Create(ctx context.Context, input domain.NewOrder) (domain.Orde
 	if err := validateOrder(input); err != nil {
 		return domain.Order{}, err
 	}
-	if input.PointsToSpend > 0 {
-		if input.LoyaltyCardID == nil {
-			return domain.Order{}, domain.ErrLoyaltyCardRequired
-		}
-		return domain.Order{}, domain.ErrPointsSpendingUnavailable
+	if input.PointsToSpend > 0 && input.LoyaltyCardID == nil {
+		return domain.Order{}, domain.ErrLoyaltyCardRequired
 	}
-	return o.repo.CreateOrder(ctx, input.StoreID, input.Items, input.LoyaltyCardID)
+	return o.repo.CreateOrder(ctx, input)
+}
+
+func (o *Orders) Cancel(ctx context.Context, id int64) (domain.Order, error) {
+	if id < 1 {
+		return domain.Order{}, ErrInvalidOrderID
+	}
+	return o.repo.CancelOrder(ctx, id)
+}
+
+func (o *Orders) List(ctx context.Context, filter domain.OrderFilter) ([]domain.OrderSummary, error) {
+	if err := validatePage(filter.Page); err != nil {
+		return nil, err
+	}
+	if err := validatePeriod(filter.Period); err != nil {
+		return nil, err
+	}
+	if filter.StoreID != nil && *filter.StoreID < 1 {
+		return nil, ValidationError("store_id должен быть положительным целым числом.")
+	}
+	if filter.Status != nil && *filter.Status != "completed" && *filter.Status != "cancelled" {
+		return nil, ValidationError("status должен быть completed или cancelled.")
+	}
+	return o.repo.Orders(ctx, filter)
 }
 
 func validateOrder(input domain.NewOrder) error {

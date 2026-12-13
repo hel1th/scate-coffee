@@ -6,10 +6,53 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/hel1th/scate-coffee/internal/domain"
 	"github.com/hel1th/scate-coffee/internal/usecase"
 )
+
+func (a *api) listOrders(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	page, ok := readPage(w, query, true)
+	if !ok {
+		return
+	}
+	period, ok := readPeriod(w, query, "ordered_from", "ordered_to")
+	if !ok {
+		return
+	}
+	filter := domain.OrderFilter{Page: page, Period: period}
+	if query.Has("store_id") {
+		id, err := strconv.ParseInt(query.Get("store_id"), 10, 64)
+		if err != nil {
+			badRequest(w, "store_id должен быть положительным целым числом.")
+			return
+		}
+		filter.StoreID = &id
+	}
+	if query.Has("status") {
+		status := query.Get("status")
+		filter.Status = &status
+	}
+	orders, err := a.orders.List(r.Context(), filter)
+	if err != nil {
+		writeOrderError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, orders)
+}
+
+func (a *api) cancelOrder(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r, usecase.ErrInvalidOrderID)
+	if !ok {
+		return
+	}
+	order, err := a.orders.Cancel(r.Context(), id)
+	if err != nil {
+		writeOrderError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, order)
+}
 
 func (a *api) createOrder(w http.ResponseWriter, r *http.Request) {
 	var request domain.NewOrder
@@ -26,9 +69,8 @@ func (a *api) createOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) order(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
-	if err != nil {
-		badRequest(w, usecase.ErrInvalidOrderID.Error())
+	id, ok := pathID(w, r, usecase.ErrInvalidOrderID)
+	if !ok {
 		return
 	}
 	order, err := a.orders.Get(r.Context(), id)
@@ -48,8 +90,14 @@ func writeOrderError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusNotFound, "order_not_found", "Заказ не найден.")
 	case errors.Is(err, domain.ErrLoyaltyCardRequired):
 		writeError(w, http.StatusUnprocessableEntity, "loyalty_card_required", "Для списания баллов укажите карту.")
-	case errors.Is(err, domain.ErrPointsSpendingUnavailable):
-		writeError(w, http.StatusNotImplemented, "points_spending_unavailable", "Списание баллов пока недоступно.")
+	case errors.Is(err, domain.ErrInsufficientPoints):
+		writeError(w, http.StatusConflict, "insufficient_points", "На карте недостаточно баллов для списания.")
+	case errors.Is(err, domain.ErrDiscountExceedsSubtotal):
+		writeError(w, http.StatusUnprocessableEntity, "discount_exceeds_subtotal", "Скидка превышает сумму заказа.")
+	case errors.Is(err, domain.ErrOrderAlreadyCancelled):
+		writeError(w, http.StatusConflict, "order_already_cancelled", "Заказ уже отменён.")
+	case errors.Is(err, domain.ErrInsufficientPointsForCancellation):
+		writeError(w, http.StatusConflict, "insufficient_points_for_cancellation", "Для отмены заказа на карте недостаточно баллов.")
 	case errors.Is(err, domain.ErrStoreNotFound):
 		writeError(w, http.StatusUnprocessableEntity, "store_not_found", "Точка не найдена.")
 	case errors.Is(err, domain.ErrStoreClosed):
