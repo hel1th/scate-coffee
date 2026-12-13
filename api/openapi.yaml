@@ -1,14 +1,16 @@
 openapi: 3.0.3
 info:
   title: Coffee Shop API
-  version: 0.2.0
-  description: Управление меню и заказами сети кофеен.
+  version: 0.3.0
+  description: Управление меню, заказами и картами лояльности сети кофеен.
 
 tags:
   - name: Menu
     description: Каталог позиций меню.
   - name: Orders
     description: Оформление, просмотр и отмена заказов.
+  - name: LoyaltyCards
+    description: Карты лояльности и бонусные операции.
 
 paths:
   /health:
@@ -61,19 +63,8 @@ paths:
             type: string
             enum: [asc, desc]
             default: asc
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: offset
-          in: query
-          schema:
-            type: integer
-            minimum: 0
-            default: 0
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
       responses:
         '200':
           description: Страница списка. Если позиций нет, возвращается пустой массив.
@@ -109,6 +100,10 @@ paths:
                 $ref: '#/components/schemas/MenuItem'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/MenuNameTaken'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -146,6 +141,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/MenuItemNotFound'
+        '409':
+          $ref: '#/components/responses/MenuNameTaken'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/InternalError'
     delete:
@@ -170,7 +169,7 @@ paths:
                 $ref: '#/components/schemas/ApiError'
               example:
                 code: menu_item_in_use
-                message: Позицию можно снять с продажи.
+                message: Позиция входит в заказ. Её можно снять с продажи.
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -209,19 +208,8 @@ paths:
             type: string
             enum: [asc, desc]
             default: desc
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: offset
-          in: query
-          schema:
-            type: integer
-            minimum: 0
-            default: 0
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
       responses:
         '200':
           description: Страница сводок по заказам. При отсутствии заказов возвращается пустой массив.
@@ -343,14 +331,7 @@ paths:
                     code: insufficient_points
                     message: На карте недостаточно баллов для списания.
         '415':
-          description: Для тела запроса требуется Content-Type application/json.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-              example:
-                code: unsupported_media_type
-                message: Отправьте запрос в формате application/json.
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           description: >
             Допустимые коды ошибки: store_not_found, menu_item_not_found,
@@ -364,15 +345,6 @@ paths:
                 message: Для списания баллов укажите карту.
         '500':
           $ref: '#/components/responses/InternalError'
-        '501':
-          description: Списание баллов ещё недоступно в текущей реализации.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-              example:
-                code: points_spending_unavailable
-                message: Списание баллов пока недоступно.
 
   /orders/{id}:
     parameters:
@@ -436,8 +408,225 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /loyalty-cards:
+    get:
+      tags: [LoyaltyCards]
+      operationId: listLoyaltyCards
+      summary: Получить карты с сортировкой по id
+      parameters:
+        - name: card_number
+          in: query
+          description: Точное совпадение номера карты.
+          schema:
+            $ref: '#/components/schemas/CardNumber'
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: asc
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Страница карт.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LoyaltyCard'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [LoyaltyCards]
+      operationId: createLoyaltyCard
+      summary: Зарегистрировать карту
+      requestBody:
+        $ref: '#/components/requestBodies/CardWrite'
+      responses:
+        '201':
+          description: Карта зарегистрирована.
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+                example: /loyalty-cards/7
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoyaltyCard'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/CardNumberTaken'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /loyalty-cards/{id}:
+    parameters:
+      - $ref: '#/components/parameters/CardId'
+    get:
+      tags: [LoyaltyCards]
+      operationId: getLoyaltyCard
+      summary: Получить карту
+      responses:
+        '200':
+          $ref: '#/components/responses/CardFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/CardNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags: [LoyaltyCards]
+      operationId: updateLoyaltyCard
+      summary: Заменить данные карты
+      description: Если дата рождения пропущена или равна null, она очищается.
+      requestBody:
+        $ref: '#/components/requestBodies/CardWrite'
+      responses:
+        '200':
+          $ref: '#/components/responses/CardFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/CardNotFound'
+        '409':
+          $ref: '#/components/responses/CardNumberTaken'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [LoyaltyCards]
+      operationId: deleteLoyaltyCard
+      summary: Удалить карту без заказов
+      responses:
+        '204':
+          description: Карта удалена.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/CardNotFound'
+        '409':
+          description: Карта привязана к заказу, в том числе отменённому.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: loyalty_card_in_use
+                message: Карта привязана к заказу.
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /loyalty-cards/{id}/balance:
+    parameters:
+      - $ref: '#/components/parameters/CardId'
+    get:
+      tags: [LoyaltyCards]
+      operationId: getCardBalance
+      summary: Получить доступный баланс карты
+      responses:
+        '200':
+          description: Баллы, доступные для списания на момент запроса.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [loyalty_card_id, available_points]
+                properties:
+                  loyalty_card_id:
+                    $ref: '#/components/schemas/LoyaltyCardId'
+                  available_points:
+                    type: integer
+                    format: int64
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/CardNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /loyalty-cards/{id}/movements:
+    parameters:
+      - $ref: '#/components/parameters/CardId'
+    get:
+      tags: [LoyaltyCards]
+      operationId: listCardMovements
+      summary: Получить историю начислений, списаний и сторно
+      description: >
+        Включает запланированные начисления. Сортировка по available_at и id в одном направлении.
+        Баланс учитывает операции до выбранного периода. Операции с одинаковым available_at
+        вступают в силу одновременно и показывают общий итог.
+      parameters:
+        - name: available_from
+          in: query
+          description: Начало периода доступности включительно.
+          schema:
+            type: string
+            format: date-time
+        - name: available_to
+          in: query
+          description: Конец периода исключительно. Должен быть позже начала.
+          schema:
+            type: string
+            format: date-time
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Страница операций карты.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BonusMovement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/CardNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   parameters:
+    CardId:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/LoyaltyCardId'
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Offset:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        format: int64
+        minimum: 0
+        default: 0
     OrderId:
       name: id
       in: path
@@ -446,6 +635,16 @@ components:
         $ref: '#/components/schemas/OrderId'
 
   requestBodies:
+    CardWrite:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CardInput'
+          example:
+            card_number: '000123'
+            holder_name: Ирина
+            birth_date: '2000-02-29'
     MenuItemWrite:
       required: true
       content:
@@ -459,6 +658,30 @@ components:
             is_available: true
 
   responses:
+    CardFound:
+      description: Данные карты.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LoyaltyCard'
+    CardNotFound:
+      description: Карта лояльности не найдена.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: loyalty_card_not_found
+            message: Карта лояльности не найдена.
+    CardNumberTaken:
+      description: Номер уже зарегистрирован.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: card_number_taken
+            message: Карта с таким номером уже существует.
     ServiceOK:
       description: Проверка пройдена.
       content:
@@ -500,6 +723,24 @@ components:
           example:
             code: invalid_request
             message: Цена должна быть неотрицательной.
+    MenuNameTaken:
+      description: Позиция с таким названием уже существует.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: menu_name_taken
+            message: Позиция с таким названием уже существует.
+    UnsupportedMediaType:
+      description: Требуется Content-Type application/json.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: unsupported_media_type
+            message: Отправьте запрос в формате application/json.
     MenuItemNotFound:
       description: Позиция меню не найдена.
       content:
@@ -529,6 +770,7 @@ components:
       type: integer
       format: int64
       minimum: 0
+      maximum: 9999999999
       description: Цена в копейках.
       example: 25000
     MenuItem:
@@ -539,12 +781,14 @@ components:
           $ref: '#/components/schemas/MenuItemId'
         name:
           type: string
+          maxLength: 100
           example: Капучино
         description:
           type: string
           example: Эспрессо с молоком, 250 мл.
         nutrition_facts:
           type: string
+          maxLength: 100
         price_kopecks:
           $ref: '#/components/schemas/MenuPrice'
         is_available:
@@ -556,11 +800,13 @@ components:
       properties:
         name:
           type: string
+          maxLength: 100
           pattern: '\S'
         description:
           type: string
         nutrition_facts:
           type: string
+          maxLength: 100
         price_kopecks:
           $ref: '#/components/schemas/MenuPrice'
         is_available:
@@ -580,6 +826,70 @@ components:
       format: int64
       minimum: 1
       example: 7
+    CardNumber:
+      type: string
+      pattern: '\S'
+      maxLength: 20
+    CardInput:
+      type: object
+      additionalProperties: false
+      required: [card_number, holder_name]
+      properties:
+        card_number:
+          $ref: '#/components/schemas/CardNumber'
+        holder_name:
+          type: string
+          pattern: '\S'
+          maxLength: 150
+        birth_date:
+          type: string
+          format: date
+          nullable: true
+    LoyaltyCard:
+      type: object
+      required: [id, card_number, holder_name]
+      properties:
+        id:
+          $ref: '#/components/schemas/LoyaltyCardId'
+        card_number:
+          $ref: '#/components/schemas/CardNumber'
+        holder_name:
+          type: string
+          pattern: '\S'
+          maxLength: 150
+        birth_date:
+          type: string
+          format: date
+          nullable: true
+    BonusMovement:
+      type: object
+      required: [id, order_id, kind, points_delta, created_at, available_at, balance_after]
+      properties:
+        id:
+          type: integer
+          format: int64
+        order_id:
+          $ref: '#/components/schemas/OrderId'
+        kind:
+          type: string
+          enum: [earn, spend, reversal]
+        points_delta:
+          type: integer
+          format: int32
+        created_at:
+          type: string
+          format: date-time
+        available_at:
+          type: string
+          format: date-time
+        reverses_movement_id:
+          type: integer
+          format: int64
+          description: Идентификатор исходного движения для сторно.
+        balance_after:
+          type: integer
+          format: int64
+          description: Остаток на момент available_at с учётом всех записанных операций карты.
     OrderStatus:
       type: string
       enum: [completed, cancelled]
@@ -704,6 +1014,7 @@ components:
             - invalid_request
             - menu_item_not_found
             - menu_item_in_use
+            - menu_name_taken
             - internal_error
             - database_unavailable
             - order_not_found
@@ -713,7 +1024,8 @@ components:
             - loyalty_card_required
             - menu_item_unavailable
             - insufficient_points
-            - points_spending_unavailable
+            - card_number_taken
+            - loyalty_card_in_use
             - discount_exceeds_subtotal
             - unsupported_media_type
             - order_already_cancelled
