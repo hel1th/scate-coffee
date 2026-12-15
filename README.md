@@ -19,10 +19,10 @@ curl 'http://127.0.0.1:8080/menu?is_available=true'
 ## Пример заказа
 
 На пустой базе после миграций можно один раз загрузить пример из
-`db/first_order.sql`. Он создаёт точку, меню и один заказ.
+`db/seed/first_order.sql`. Он создаёт точку, меню и один заказ.
 
 ```bash
-docker compose exec -T postgres psql -v ON_ERROR_STOP=1 < db/first_order.sql
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 < db/seed/first_order.sql
 ```
 
 Для оформления нового заказа подставьте идентификаторы своей точки и доступной
