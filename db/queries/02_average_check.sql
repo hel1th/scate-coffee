@@ -27,6 +27,6 @@ SELECT
     orders_count,
     avg_check,
     -- процент от общей выручки приносит точка
-    ROUND((total_revenue / SUM(total_revenue) OVER ()) * 100, 2) AS revenue_share_percent
+    ROUND((total_revenue / NULLIF(SUM(total_revenue) OVER (), 0)) * 100, 2) AS revenue_share_percent
 FROM store_metrics
 ORDER BY total_revenue DESC;

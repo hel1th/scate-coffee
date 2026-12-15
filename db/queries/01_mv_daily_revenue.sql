@@ -2,7 +2,7 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS mv_daily_revenue AS
 SELECT 
     o.store_id,
     s.address AS store_name,
-    DATE(o.ordered_at) AS order_date,
+    (o.ordered_at AT TIME ZONE 'Europe/Moscow')::date AS order_date
     SUM(oi.quantity * oi.unit_price) AS daily_revenue,
     COUNT(DISTINCT o.id) AS orders_count
 FROM orders o

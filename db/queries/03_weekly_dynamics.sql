@@ -5,8 +5,8 @@ WITH params AS (
 ),
 weeks AS (
     SELECT generate_series(
-        date_trunc('week', p.start_date)::date,
-        date_trunc('week', p.end_date - INTERVAL '1 day')::date,
+        p.start_date,
+        p.end_date - 1,
         INTERVAL '7 days'
     )::date AS week_start
     FROM params p
@@ -15,9 +15,11 @@ store_weeks AS (
     SELECT
         s.id AS store_id,
         s.address AS store_name,
-        w.week_start
+        w.week_start,
+        LEAST(w.week_start + 7, p.end_date) AS week_end
     FROM stores s
     CROSS JOIN weeks w
+    CROSS JOIN params p
 ),
 weekly AS (
     SELECT
@@ -29,7 +31,7 @@ weekly AS (
     LEFT JOIN mv_daily_revenue m
         ON m.store_id = sw.store_id
        AND m.order_date >= sw.week_start
-       AND m.order_date <  sw.week_start + INTERVAL '7 days'
+       AND m.order_date <  sw.week_end
     GROUP BY sw.store_id, sw.store_name, sw.week_start
 ),
 dynamics AS (
@@ -52,7 +54,7 @@ SELECT
     weekly_revenue - prev_week_revenue AS revenue_diff,
     RANK() OVER (
         PARTITION BY week_start
-        ORDER BY weekly_revenue DESC, store_id
+        ORDER BY weekly_revenue DESC
     ) AS store_rank
 FROM dynamics
 ORDER BY week_start DESC, store_rank, store_id;
