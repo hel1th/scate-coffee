@@ -1,7 +1,7 @@
 WITH params AS (
     SELECT 
-        NOW() - INTERVAL '7 days' AS start_date,
-        NOW() AS end_date
+        '2026-12-07 00:00:00+03'::timestamptz AS start_date,
+        '2026-12-14 00:00:00+03'::timestamptz AS end_date
 ),
 store_metrics AS (
     SELECT 
@@ -16,7 +16,8 @@ store_metrics AS (
     JOIN order_items oi ON o.id = oi.order_id
     CROSS JOIN params p
     WHERE o.status = 'completed'
-      AND o.ordered_at BETWEEN p.start_date AND p.end_date
+      AND o.ordered_at >= p.start_date
+      AND o.ordered_at < p.end_date
     GROUP BY s.id, s.address
 )
 -- сравнение с другими точками
