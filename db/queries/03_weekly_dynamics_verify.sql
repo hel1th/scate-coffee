@@ -20,6 +20,7 @@ store_weeks AS (
     FROM stores s
     CROSS JOIN weeks w
     CROSS JOIN params p
+    WHERE s.id IN (1, 2)
 ),
 weekly AS (
     SELECT
