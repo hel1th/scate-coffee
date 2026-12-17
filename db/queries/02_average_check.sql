@@ -10,7 +10,7 @@ store_metrics AS (
         SUM(oi.quantity * oi.unit_price) AS total_revenue,
         COUNT(DISTINCT o.id) AS orders_count,
         -- средний чек
-        ROUND(SUM(oi.quantity * oi.unit_price) / COUNT(DISTINCT o.id), 2) AS avg_check
+        ROUND(SUM(oi.quantity * oi.unit_price) / NULLIF(COUNT(DISTINCT o.id), 0), 2) AS avg_check
     FROM orders o
     JOIN stores s ON o.store_id = s.id
     JOIN order_items oi ON o.id = oi.order_id
