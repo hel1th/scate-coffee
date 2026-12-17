@@ -7,7 +7,8 @@ WITH wide_metrics AS (
     FROM orders o
     JOIN stores s ON o.store_id = s.id
     JOIN order_items oi ON o.id = oi.order_id
-    WHERE o.status = 'completed'
+    WHERE o.status = 'completed' 
+      AND s.id IN (1, 2)
       AND o.ordered_at >= '2000-01-01 00:00:00+03'::timestamptz
       AND o.ordered_at <  '2100-01-01 00:00:00+03'::timestamptz
     GROUP BY s.id
@@ -22,6 +23,7 @@ week_metrics AS (
     JOIN stores s ON o.store_id = s.id
     JOIN order_items oi ON o.id = oi.order_id
     WHERE o.status = 'completed'
+      AND s.id IN (1, 2)
       AND o.ordered_at >= '2026-12-07 00:00:00+03'::timestamptz
       AND o.ordered_at <  '2026-12-14 00:00:00+03'::timestamptz
     GROUP BY s.id

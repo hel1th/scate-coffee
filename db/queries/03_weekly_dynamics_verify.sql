@@ -89,13 +89,20 @@ missed_dynamics AS (
 )
 SELECT
     CASE
-        WHEN (SELECT COUNT(*) FROM ranked) = 6
+        WHEN (SELECT COUNT(*) FROM ranked) = 9
          AND (SELECT weekly_revenue FROM ranked WHERE week_start = '2026-12-07' AND store_name = 'ул. Ленина д. 42') = 1780.00
          AND (SELECT prev_week_revenue FROM ranked WHERE week_start = '2026-12-07' AND store_name = 'ул. Ленина д. 42') = 500.00
          AND (SELECT revenue_diff FROM ranked WHERE week_start = '2026-12-07' AND store_name = 'ул. Ленина д. 42') = 1280.00
          AND (SELECT store_rank FROM ranked WHERE week_start = '2026-12-07' AND store_name = 'ул. Ленина д. 42') = 1
-         AND (SELECT store_rank FROM ranked WHERE week_start = '2026-12-07' AND store_name = 'ул. Саратовская д. 64') = 2
+         AND (SELECT weekly_revenue FROM ranked WHERE week_start = '2026-12-07' AND store_name = 'ул. Отдыха д. 1') = 850.00
+         AND (SELECT prev_week_revenue FROM ranked WHERE week_start = '2026-12-07' AND store_name = 'ул. Отдыха д. 1') = 0.00
+         AND (SELECT revenue_diff FROM ranked WHERE week_start = '2026-12-07' AND store_name = 'ул. Отдыха д. 1') = 850.00
+         AND (SELECT store_rank FROM ranked WHERE week_start = '2026-12-07' AND store_name = 'ул. Отдыха д. 1') = 2
+         AND (SELECT store_rank FROM ranked WHERE week_start = '2026-12-07' AND store_name = 'ул. Саратовская д. 64') = 3
          AND (SELECT revenue_diff FROM ranked WHERE week_start = '2026-11-30' AND store_name = 'ул. Саратовская д. 64') = -100.00
+         AND (SELECT store_rank FROM ranked WHERE week_start = '2026-11-30' AND store_name = 'ул. Саратовская д. 64') = 1
+         AND (SELECT store_rank FROM ranked WHERE week_start = '2026-11-30' AND store_name = 'ул. Ленина д. 42') = 2
+         AND (SELECT store_rank FROM ranked WHERE week_start = '2026-11-30' AND store_name = 'ул. Отдыха д. 1') = 3
          AND (SELECT prev_week_revenue FROM ranked WHERE week_start = '2026-11-23' AND store_name = 'ул. Ленина д. 42') IS NULL
         THEN 'OK weekly dynamics'
         ELSE 'FAIL weekly dynamics'
