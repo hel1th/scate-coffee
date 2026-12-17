@@ -24,7 +24,7 @@ year_hours AS (
 SELECT
     ae.full_name,
     ae.position_name,
-    COALESCE(yh.total_hours, 0) AS total_hours,
+    ROUND(COALESCE(yh.total_hours, 0), 2) AS total_hours,
     ROW_NUMBER() OVER (
         ORDER BY COALESCE(yh.total_hours, 0) DESC, ae.employee_id
     ) AS bonus_rank

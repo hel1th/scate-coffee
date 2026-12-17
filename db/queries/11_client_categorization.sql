@@ -14,9 +14,11 @@ card_stats AS (
         COALESCE(SUM(oi.quantity * oi.unit_price), 0) AS total_spent,
         MAX(o.ordered_at) AS last_order_at
     FROM loyalty_cards lc
+    CROSS JOIN params p
     LEFT JOIN orders o
         ON o.loyalty_card_id = lc.id
        AND o.status = 'completed'
+       AND (o.ordered_at AT TIME ZONE 'Europe/Moscow')::date <= p.as_of_date
     LEFT JOIN order_items oi ON oi.order_id = o.id
     GROUP BY lc.id, lc.card_number, lc.holder_name
 ),
