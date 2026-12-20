@@ -25,9 +25,9 @@ ranked AS (
     SELECT
         ae.employee_id,
         ae.full_name,
-        COALESCE(yh.total_hours, 0) AS total_hours,
+        ROUND(COALESCE(yh.total_hours, 0), 2) AS total_hours,
         ROW_NUMBER() OVER (
-            ORDER BY COALESCE(yh.total_hours, 0) DESC, ae.employee_id
+            ORDER BY ROUND(COALESCE(yh.total_hours, 0), 2) DESC, ae.employee_id
         ) AS bonus_rank
     FROM all_employees ae
     LEFT JOIN year_hours yh ON yh.employee_id = ae.employee_id
@@ -36,10 +36,12 @@ SELECT
     CASE
         WHEN (SELECT COUNT(*) FROM ranked) = 8
          AND (SELECT COUNT(DISTINCT bonus_rank) FROM ranked) = 8
-         AND (SELECT total_hours FROM ranked WHERE employee_id = 8) = 0
+         AND (SELECT total_hours FROM ranked WHERE employee_id = 8) = 0.00
          AND (SELECT bonus_rank FROM ranked WHERE employee_id = 8) = 8
          AND (SELECT bonus_rank FROM ranked WHERE employee_id = 2) = 1
          AND (SELECT bonus_rank FROM ranked WHERE employee_id = 1) = 2
+         AND (SELECT total_hours FROM ranked WHERE employee_id = 2) = 928.00
+         AND (SELECT total_hours FROM ranked WHERE employee_id = 1) = 912.00
         THEN 'OK year employee hours'
         ELSE 'FAIL year employee hours'
     END AS check_year_hours;
