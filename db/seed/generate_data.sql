@@ -38,8 +38,8 @@ SELECT
     (d::date + TIME '17:00') AT TIME ZONE 'Europe/Moscow'
 FROM employees e
 CROSS JOIN LATERAL generate_series(
-    (CURRENT_DATE - INTERVAL '2 years')::date,
-    (CURRENT_DATE - INTERVAL '1 day')::date,
+    e.hiring_day::timestamp,
+    LEAST(CURRENT_DATE - 1, COALESCE(e.dismissal_date, CURRENT_DATE - 1))::timestamp,
     INTERVAL '7 days'
 ) AS d
 WHERE e.id <= LEAST(200, GREATEST(50, :orders_count / 100));
