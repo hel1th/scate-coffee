@@ -5,21 +5,48 @@ WITH params AS (
         2000.00 AS vip_min_spent,
         5 AS vip_min_orders
 ),
+order_totals AS (
+    SELECT
+        o.id AS order_id,
+        o.loyalty_card_id,
+        o.ordered_at,
+        SUM(oi.quantity * oi.unit_price) AS subtotal,
+        COALESCE((
+            SELECT SUM(
+                CASE
+                    WHEN bm.kind = 'spend' THEN -bm.points_delta
+                    WHEN bm.kind = 'reversal'
+                        AND EXISTS (
+                            SELECT 1
+                            FROM bonus_movements orig
+                            WHERE orig.id = bm.reverses_movement_id
+                            AND orig.kind = 'spend'
+                        )
+                        THEN -bm.points_delta
+                    ELSE 0
+                END
+            )
+            FROM bonus_movements bm
+            WHERE bm.order_id = o.id
+        ), 0) AS discount
+    FROM orders o
+    JOIN order_items oi ON oi.order_id = o.id
+    WHERE o.status = 'completed'
+    GROUP BY o.id, o.loyalty_card_id, o.ordered_at
+),
 card_stats AS (
     SELECT
         lc.id AS card_id,
         lc.card_number,
         lc.holder_name,
-        COUNT(DISTINCT o.id) AS orders_count,
-        COALESCE(SUM(oi.quantity * oi.unit_price), 0) AS total_spent,
-        MAX(o.ordered_at) AS last_order_at
+        COUNT(DISTINCT ot.order_id) AS orders_count,
+        COALESCE(SUM(ot.subtotal - ot.discount), 0) AS total_spent,
+        MAX(ot.ordered_at) AS last_order_at
     FROM loyalty_cards lc
     CROSS JOIN params p
-    LEFT JOIN orders o
-        ON o.loyalty_card_id = lc.id
-       AND o.status = 'completed'
-       AND (o.ordered_at AT TIME ZONE 'Europe/Moscow')::date <= p.as_of_date
-    LEFT JOIN order_items oi ON oi.order_id = o.id
+    LEFT JOIN order_totals ot
+        ON ot.loyalty_card_id = lc.id
+       AND (ot.ordered_at AT TIME ZONE 'Europe/Moscow')::date <= p.as_of_date
     GROUP BY lc.id, lc.card_number, lc.holder_name
 ),
 classified AS (

@@ -1,28 +1,58 @@
--- Параметры отчёта:
--- store_id   — выбранная точка
--- start_date — начало периода включительно
--- end_date   — конец периода не включительно
 WITH params AS (
     SELECT
         1::bigint AS store_id,
         '2000-01-01 00:00:00+03'::timestamptz AS start_date,
         '2100-01-01 00:00:00+03'::timestamptz AS end_date
 ),
-valid_items AS (
+order_totals AS (
     SELECT
-        m.id AS menu_item_id,
-        m.name AS menu_item_name,
-        SUM(oi.quantity * oi.unit_price) AS total_revenue
+        o.id AS order_id,
+        SUM(oi.quantity * oi.unit_price) AS subtotal,
+        COALESCE((
+            SELECT SUM(
+                CASE
+                    WHEN bm.kind = 'spend' THEN -bm.points_delta
+                    WHEN bm.kind = 'reversal'
+                         AND EXISTS (
+                             SELECT 1
+                             FROM bonus_movements orig
+                             WHERE orig.id = bm.reverses_movement_id
+                               AND orig.kind = 'spend'
+                         )
+                        THEN -bm.points_delta
+                    ELSE 0
+                END
+            )
+            FROM bonus_movements bm
+            WHERE bm.order_id = o.id
+        ), 0) AS discount
     FROM orders o
     JOIN order_items oi ON oi.order_id = o.id
-    JOIN menu m ON m.id = oi.menu_item_id
     CROSS JOIN params p
     WHERE o.status = 'completed'
       AND o.store_id = p.store_id
       AND o.ordered_at >= p.start_date
       AND o.ordered_at < p.end_date
+    GROUP BY o.id
+),
+item_revenue AS (
+    SELECT
+        m.id AS menu_item_id,
+        m.name AS menu_item_name,
+        SUM(
+            oi.quantity * oi.unit_price
+            * COALESCE((ot.subtotal - ot.discount) / NULLIF(ot.subtotal, 0), 1)
+        ) AS total_revenue
+    FROM orders o
+    JOIN order_items oi ON oi.order_id = o.id
+    JOIN menu m ON m.id = oi.menu_item_id
+    JOIN order_totals ot ON ot.order_id = o.id
     GROUP BY m.id, m.name
-    HAVING SUM(oi.quantity * oi.unit_price) > 0
+),
+valid_items AS (
+    SELECT *
+    FROM item_revenue
+    WHERE total_revenue > 0
 ),
 calc AS (
     SELECT

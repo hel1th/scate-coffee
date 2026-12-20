@@ -19,8 +19,8 @@ balance_points AS (
         id,
         available_at,
         SUM(points_delta) OVER (
-            ORDER BY available_at, id
-            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            ORDER BY available_at
+            RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
         ) AS balance_after_available
     FROM movements
 )

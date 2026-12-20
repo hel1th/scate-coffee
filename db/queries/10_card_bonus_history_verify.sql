@@ -19,9 +19,9 @@ availability AS (
         id,
         available_at,
         SUM(points_delta) OVER (
-            ORDER BY available_at, id
-            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-        ) AS balance_after_availability
+            ORDER BY available_at
+            RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+        ) AS balance_after_available
     FROM movements
 ),
 history AS (
@@ -31,9 +31,9 @@ history AS (
         m.points_delta,
         m.created_at,
         m.available_at,
-        a.balance_after_availability,
+        a.balance_after_available,
         COALESCE((
-            SELECT a2.balance_after_availability
+            SELECT a2.balance_after_available
             FROM availability a2
             WHERE a2.available_at <= m.created_at
             ORDER BY a2.available_at DESC, a2.id DESC
@@ -46,19 +46,19 @@ SELECT
     CASE
         WHEN (SELECT COUNT(*) FROM history) = 7
          AND (SELECT balance_after FROM history WHERE id = 10) = 0
-         AND (SELECT balance_after_availability FROM history WHERE id = 10) = 17
+         AND (SELECT balance_after_available FROM history WHERE id = 10) = 17
          AND (SELECT balance_after FROM history WHERE id = 5) = 17
-         AND (SELECT balance_after_availability FROM history WHERE id = 5) = 54
+         AND (SELECT balance_after_available FROM history WHERE id = 5) = 54
          AND (SELECT balance_after FROM history WHERE id = 3) = 34
-         AND (SELECT balance_after_availability FROM history WHERE id = 3) = 34
+         AND (SELECT balance_after_available FROM history WHERE id = 3) = 34
          AND (SELECT balance_after FROM history WHERE id = 4) = 34
-         AND (SELECT balance_after_availability FROM history WHERE id = 4) = 68
+         AND (SELECT balance_after_available FROM history WHERE id = 4) = 68
          AND (SELECT balance_after FROM history WHERE id = 2) = 68
-         AND (SELECT balance_after_availability FROM history WHERE id = 2) = 98
+         AND (SELECT balance_after_available FROM history WHERE id = 2) = 98
          AND (SELECT balance_after FROM history WHERE id = 1) = 98
-         AND (SELECT balance_after_availability FROM history WHERE id = 1) = 140
+         AND (SELECT balance_after_available FROM history WHERE id = 1) = 140
          AND (SELECT balance_after FROM history WHERE id = 11) = 123
-         AND (SELECT balance_after_availability FROM history WHERE id = 11) = 123
+         AND (SELECT balance_after_available FROM history WHERE id = 11) = 123
          AND (SELECT MIN(balance_after) FROM history) >= 0
         THEN 'OK card bonus history'
         ELSE 'FAIL card bonus history'
