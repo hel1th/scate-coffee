@@ -1,64 +1,69 @@
-                                                                                                QUERY PLAN                                                                                                
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Sort  (cost=104940.99..104941.32 rows=130 width=596) (actual time=66.938..66.963 rows=2.00 loops=1)
-   Sort Key: (sum(((sum(((oi.quantity)::numeric * oi.unit_price))) - ((COALESCE((SubPlan 3), '0'::bigint)))::numeric))) DESC, s.id
+                                                                                                      QUERY PLAN
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=15068.27..15068.28 rows=2 width=144) (actual time=80.381..80.388 rows=2.00 loops=1)
+   Sort Key: (sum(((sum(((i.quantity)::numeric * i.unit_price)) + (COALESCE(b.delta, '0'::bigint))::numeric)))) DESC, o.store_id
    Sort Method: quicksort  Memory: 25kB
-   Buffers: shared hit=14832 dirtied=1
-   ->  GroupAggregate  (cost=104873.68..104936.43 rows=130 width=596) (actual time=66.236..66.775 rows=2.00 loops=1)
-         Group Key: s.id
-         Buffers: shared hit=14826 dirtied=1
-         ->  Sort  (cost=104873.68..104883.70 rows=4010 width=572) (actual time=65.430..65.733 rows=6120.00 loops=1)
-               Sort Key: s.id, o.id
-               Sort Method: quicksort  Memory: 623kB
-               Buffers: shared hit=14826 dirtied=1
-               ->  Hash Join  (cost=1871.23..104633.69 rows=4010 width=572) (actual time=50.133..61.981 rows=6120.00 loops=1)
-                     Hash Cond: (o.store_id = s.id)
-                     Buffers: shared hit=14826 dirtied=1
-                     ->  HashAggregate  (cost=1858.30..104542.53 rows=6170 width=56) (actual time=26.977..38.211 rows=6120.00 loops=1)
-                           Group Key: o.id
-                           Batches: 1  Memory Usage: 2449kB
-                           Buffers: shared hit=14825
-                           ->  Hash Join  (cost=686.63..1734.90 rows=12340 width=25) (actual time=3.792..22.413 rows=12240.00 loops=1)
-                                 Hash Cond: (oi.order_id = o.id)
-                                 Buffers: shared hit=545
-                                 ->  Seq Scan on order_items oi  (cost=0.00..917.00 rows=50000 width=17) (actual time=0.071..9.159 rows=50000.00 loops=1)
-                                       Buffers: shared hit=417
-                                 ->  Hash  (cost=609.50..609.50 rows=6170 width=16) (actual time=3.592..3.594 rows=6120.00 loops=1)
-                                       Buckets: 8192  Batches: 1  Memory Usage: 351kB
-                                       Buffers: shared hit=128
-                                       ->  Bitmap Heap Scan on orders o  (cost=115.53..609.50 rows=6170 width=16) (actual time=0.408..3.036 rows=6120.00 loops=1)
-                                             Recheck Cond: ((ordered_at >= '2026-09-21 21:00:00+00'::timestamp with time zone) AND (ordered_at < '2026-12-20 21:00:00+00'::timestamp with time zone))
-                                             Filter: ((status)::text = 'completed'::text)
-                                             Heap Blocks: exact=121
-                                             Buffers: shared hit=128
-                                             ->  Bitmap Index Scan on idx_orders_ordered_at  (cost=0.00..113.99 rows=6170 width=0) (actual time=0.288..0.288 rows=6120.00 loops=1)
-                                                   Index Cond: ((ordered_at >= '2026-09-21 21:00:00+00'::timestamp with time zone) AND (ordered_at < '2026-12-20 21:00:00+00'::timestamp with time zone))
-                                                   Index Searches: 1
-                                                   Buffers: shared hit=7
-                           SubPlan 3
-                             ->  Aggregate  (cost=16.62..16.63 rows=1 width=8) (actual time=0.001..0.001 rows=1.00 loops=6120)
-                                   Buffers: shared hit=14280
-                                   ->  Index Scan using idx_bonus_movements_order on bonus_movements bm  (cost=0.29..8.30 rows=1 width=17) (actual time=0.001..0.001 rows=0.33 loops=6120)
-                                         Index Cond: (order_id = o.id)
-                                         Index Searches: 6120
-                                         Buffers: shared hit=14280
-                                   SubPlan 1
-                                     ->  Index Scan using bonus_movements_pkey on bonus_movements orig  (cost=0.29..8.30 rows=1 width=0) (never executed)
-                                           Index Cond: (id = bm.reverses_movement_id)
-                                           Filter: ((kind)::text = 'spend'::text)
-                                           Index Searches: 0
-                     ->  Hash  (cost=11.30..11.30 rows=130 width=524) (actual time=23.100..23.101 rows=2.00 loops=1)
-                           Buckets: 1024  Batches: 1  Memory Usage: 9kB
-                           Buffers: shared hit=1 dirtied=1
-                           ->  Seq Scan on stores s  (cost=0.00..11.30 rows=130 width=524) (actual time=23.062..23.066 rows=2.00 loops=1)
-                                 Buffers: shared hit=1 dirtied=1
+   Buffers: shared hit=2881
+   ->  WindowAgg  (cost=15066.70..15068.26 rows=2 width=144) (actual time=80.355..80.363 rows=2.00 loops=1)
+         Window: w1 AS ()
+         Storage: Memory  Maximum Storage: 17kB
+         Buffers: shared hit=2875
+         ->  Hash Join  (cost=15065.17..15068.20 rows=2 width=73) (actual time=80.324..80.332 rows=2.00 loops=1)
+               Hash Cond: (o.store_id = s.id)
+               Buffers: shared hit=2875
+               ->  HashAggregate  (cost=15064.12..15066.62 rows=200 width=48) (actual time=80.301..80.307 rows=2.00 loops=1)
+                     Group Key: o.store_id
+                     Batches: 1  Memory Usage: 32kB
+                     Buffers: shared hit=2874
+                     ->  GroupAggregate  (cost=12835.72..14284.18 rows=44568 width=64) (actual time=64.088..78.516 rows=22185.00 loops=1)
+                           Group Key: o.id, b.delta
+                           Buffers: shared hit=2874
+                           ->  Sort  (cost=12835.72..12947.14 rows=44568 width=33) (actual time=64.069..65.414 rows=44370.00 loops=1)
+                                 Sort Key: o.id, b.delta
+                                 Sort Method: quicksort  Memory: 3512kB
+                                 Buffers: shared hit=2874
+                                 ->  Hash Left Join  (cost=5085.23..9394.24 rows=44568 width=33) (actual time=21.123..57.071 rows=44370.00 loops=1)
+                                       Hash Cond: (o.id = b.order_id)
+                                       Buffers: shared hit=2874
+                                       ->  Hash Join  (cost=2798.72..6990.74 rows=44568 width=25) (actual time=5.834..33.577 rows=44370.00 loops=1)
+                                             Hash Cond: (i.order_id = o.id)
+                                             Buffers: shared hit=2264
+                                             ->  Seq Scan on order_items i  (cost=0.00..3667.00 rows=200000 width=17) (actual time=0.003..8.443 rows=200000.00 loops=1)
+                                                   Buffers: shared hit=1667
+                                             ->  Hash  (cost=2520.17..2520.17 rows=22284 width=16) (actual time=5.687..5.688 rows=22185.00 loops=1)
+                                                   Buckets: 32768  Batches: 1  Memory Usage: 1296kB
+                                                   Buffers: shared hit=597
+                                                   ->  Bitmap Heap Scan on orders o  (cost=457.97..2520.17 rows=22284 width=16) (actual time=0.558..3.429 rows=22185.00 loops=1)
+                                                         Recheck Cond: ((ordered_at >= '2026-09-21 21:00:00+00'::timestamp with time zone) AND (ordered_at < '2026-12-20 21:00:00+00'::timestamp with time zone))
+                                                         Filter: ((status)::text = 'completed'::text)
+                                                         Rows Removed by Filter: 2466
+                                                         Heap Blocks: exact=564
+                                                         Buffers: shared hit=597
+                                                         ->  Bitmap Index Scan on idx_orders_ordered_at  (cost=0.00..452.40 rows=24811 width=0) (actual time=0.509..0.509 rows=24651.00 loops=1)
+                                                               Index Cond: ((ordered_at >= '2026-09-21 21:00:00+00'::timestamp with time zone) AND (ordered_at < '2026-12-20 21:00:00+00'::timestamp with time zone))
+                                                               Index Searches: 1
+                                                               Buffers: shared hit=33
+                                       ->  Hash  (cost=2007.87..2007.87 rows=22292 width=16) (actual time=15.194..15.196 rows=28200.00 loops=1)
+                                             Buckets: 32768  Batches: 1  Memory Usage: 1578kB
+                                             Buffers: shared hit=610
+                                             ->  Subquery Scan on b  (cost=1562.02..2007.87 rows=22292 width=16) (actual time=8.773..12.674 rows=28200.00 loops=1)
+                                                   Buffers: shared hit=610
+                                                   ->  HashAggregate  (cost=1562.02..1784.94 rows=22292 width=16) (actual time=8.772..11.186 rows=28200.00 loops=1)
+                                                         Group Key: bonus_movements.order_id
+                                                         Batches: 1  Memory Usage: 2329kB
+                                                         Buffers: shared hit=610
+                                                         ->  Seq Scan on bonus_movements  (cost=0.00..1420.83 rows=28240 width=12) (actual time=0.009..3.715 rows=28200.00 loops=1)
+                                                               Filter: ((kind)::text = 'spend'::text)
+                                                               Rows Removed by Filter: 36666
+                                                               Buffers: shared hit=610
+               ->  Hash  (cost=1.02..1.02 rows=2 width=33) (actual time=0.012..0.013 rows=2.00 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                     Buffers: shared hit=1
+                     ->  Seq Scan on stores s  (cost=0.00..1.02 rows=2 width=33) (actual time=0.009..0.009 rows=2.00 loops=1)
+                           Buffers: shared hit=1
  Planning:
-   Buffers: shared hit=411 dirtied=4
- Planning Time: 5.585 ms
- JIT:
-   Functions: 47
-   Options: Inlining false, Optimization false, Expressions true, Deforming true
-   Timing: Generation 2.249 ms (Deform 0.737 ms), Inlining 0.000 ms, Optimization 1.161 ms, Emission 21.994 ms, Total 25.405 ms
- Execution Time: 194.206 ms
-(60 rows)
+   Buffers: shared hit=1176
+ Planning Time: 2.030 ms
+ Execution Time: 80.975 ms
+(65 rows)
 

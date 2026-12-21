@@ -1,36 +1,51 @@
-                                                                                          QUERY PLAN                                                                                          
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=1913.74..1913.86 rows=50 width=74) (actual time=10.072..10.081 rows=50.00 loops=1)
-   Buffers: shared hit=551
-   ->  Sort  (cost=1913.74..1921.45 rows=3085 width=74) (actual time=10.070..10.076 rows=50.00 loops=1)
-         Sort Key: o.ordered_at DESC, o.id DESC
-         Sort Method: top-N heapsort  Memory: 32kB
-         Buffers: shared hit=551
-         ->  HashAggregate  (cost=1772.69..1811.26 rows=3085 width=74) (actual time=8.632..9.653 rows=3060.00 loops=1)
-               Group Key: o.id
-               Batches: 1  Memory Usage: 1361kB
-               Buffers: shared hit=545
-               ->  Hash Join  (cost=662.72..1710.99 rows=6170 width=51) (actual time=1.183..6.595 rows=6120.00 loops=1)
-                     Hash Cond: (oi.order_id = o.id)
-                     Buffers: shared hit=545
-                     ->  Seq Scan on order_items oi  (cost=0.00..917.00 rows=50000 width=17) (actual time=0.006..2.077 rows=50000.00 loops=1)
-                           Buffers: shared hit=417
-                     ->  Hash  (cost=624.16..624.16 rows=3085 width=42) (actual time=1.126..1.128 rows=3060.00 loops=1)
-                           Buckets: 4096  Batches: 1  Memory Usage: 256kB
-                           Buffers: shared hit=128
-                           ->  Bitmap Heap Scan on orders o  (cost=114.76..624.16 rows=3085 width=42) (actual time=0.102..0.690 rows=3060.00 loops=1)
-                                 Recheck Cond: ((ordered_at >= '2026-09-21 21:00:00+00'::timestamp with time zone) AND (ordered_at < '2026-12-20 21:00:00+00'::timestamp with time zone))
-                                 Filter: (((status)::text = 'completed'::text) AND (store_id = 1))
-                                 Rows Removed by Filter: 3060
-                                 Heap Blocks: exact=121
-                                 Buffers: shared hit=128
-                                 ->  Bitmap Index Scan on idx_orders_ordered_at  (cost=0.00..113.99 rows=6170 width=0) (actual time=0.085..0.085 rows=6120.00 loops=1)
-                                       Index Cond: ((ordered_at >= '2026-09-21 21:00:00+00'::timestamp with time zone) AND (ordered_at < '2026-12-20 21:00:00+00'::timestamp with time zone))
-                                       Index Searches: 1
-                                       Buffers: shared hit=7
+                                                                                                  QUERY PLAN
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=39.91..1281.81 rows=50 width=42) (actual time=1.194..1.742 rows=50.00 loops=1)
+   Buffers: shared hit=1067
+   ->  Result  (cost=39.91..276511.86 rows=11131 width=42) (actual time=1.193..1.738 rows=50.00 loops=1)
+         Buffers: shared hit=1067
+         ->  Incremental Sort  (cost=39.91..14455.03 rows=11131 width=34) (actual time=1.153..1.156 rows=50.00 loops=1)
+               Sort Key: o.ordered_at DESC, o.id DESC
+               Presorted Key: o.ordered_at
+               Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 29kB  Peak Memory: 29kB
+               Pre-sorted Groups: 1  Sort Method: top-N heapsort  Average Memory: 31kB  Peak Memory: 31kB
+               Buffers: shared hit=701
+               ->  Nested Loop Semi Join  (cost=0.71..14034.19 rows=11131 width=34) (actual time=0.022..1.084 rows=138.00 loops=1)
+                     Buffers: shared hit=692
+                     ->  Index Scan using idx_orders_ordered_at on orders o  (cost=0.29..7460.61 rows=11203 width=34) (actual time=0.012..0.595 rows=138.00 loops=1)
+                           Index Cond: ((ordered_at IS NOT NULL) AND (ordered_at >= '2026-09-21 21:00:00+00'::timestamp with time zone) AND (ordered_at < '2026-12-20 21:00:00+00'::timestamp with time zone))
+                           Filter: (((status)::text = ANY ('{completed,cancelled}'::text[])) AND (store_id = 1) AND ((status)::text = 'completed'::text))
+                           Rows Removed by Filter: 137
+                           Index Searches: 1
+                           Buffers: shared hit=277
+                     ->  Index Only Scan using idx_order_items_order on order_items  (cost=0.42..0.65 rows=2 width=8) (actual time=0.003..0.003 rows=1.00 loops=138)
+                           Index Cond: (order_id = o.id)
+                           Heap Fetches: 0
+                           Index Searches: 138
+                           Buffers: shared hit=415
+         SubPlan 1
+           ->  Aggregate  (cost=11.50..11.51 rows=1 width=8) (actual time=0.006..0.006 rows=1.00 loops=50)
+                 Buffers: shared hit=250
+                 ->  Index Scan using idx_order_items_order on order_items order_items_1  (cost=0.42..11.48 rows=2 width=9) (actual time=0.003..0.005 rows=2.00 loops=50)
+                       Index Cond: (order_id = o.id)
+                       Index Searches: 50
+                       Buffers: shared hit=250
+         SubPlan 2
+           ->  Aggregate  (cost=12.00..12.02 rows=1 width=8) (actual time=0.005..0.005 rows=1.00 loops=50)
+                 Buffers: shared hit=116
+                 ->  Bitmap Heap Scan on bonus_movements  (cost=4.31..11.99 rows=1 width=4) (actual time=0.005..0.005 rows=0.32 loops=50)
+                       Recheck Cond: (order_id = o.id)
+                       Filter: ((kind)::text = 'spend'::text)
+                       Rows Removed by Filter: 0
+                       Heap Blocks: exact=16
+                       Buffers: shared hit=116
+                       ->  Bitmap Index Scan on idx_bonus_movements_order  (cost=0.00..4.30 rows=2 width=0) (actual time=0.003..0.003 rows=0.64 loops=50)
+                             Index Cond: (order_id = o.id)
+                             Index Searches: 50
+                             Buffers: shared hit=100
  Planning:
-   Buffers: shared hit=294
- Planning Time: 0.671 ms
- Execution Time: 10.303 ms
-(32 rows)
+   Buffers: shared hit=441
+ Planning Time: 0.882 ms
+ Execution Time: 1.809 ms
+(47 rows)
 
