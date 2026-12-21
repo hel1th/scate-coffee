@@ -1,0 +1,3 @@
+name,description,nutrition_facts,price,is_available
+Капучино,Классический,120 ккал,250.00,true
+Плохая позиция,Ошибка,0 ккал,-10.00,true
