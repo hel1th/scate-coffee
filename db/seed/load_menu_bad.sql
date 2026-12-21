@@ -12,7 +12,7 @@ CREATE TEMP TABLE menu_stage (
 
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM menu_stage WHERE price < 0) THEN
+    IF EXISTS (SELECT 1 FROM menu_stage WHERE price IS NULL OR price < 0) THEN
         RAISE EXCEPTION 'Invalid price in menu_stage';
     END IF;
 END $$;

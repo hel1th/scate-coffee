@@ -8,11 +8,11 @@ CREATE TEMP TABLE menu_stage (
     is_available boolean
 ) ON COMMIT DROP;
 
-\copy menu_stage(name, description, nutrition_facts, price, is_available) FROM '/tmp/menu_bad.csv' WITH (FORMAT csv, HEADER true);
+\copy menu_stage(name, description, nutrition_facts, price, is_available) FROM '/tmp/menu.csv' WITH (FORMAT csv, HEADER true);
 
 DO $$
 BEGIN
-    IF EXISTS (SELECT 1 FROM menu_stage WHERE price < 0) THEN
+    IF EXISTS (SELECT 1 FROM menu_stage WHERE price IS NULL OR price < 0) THEN
         RAISE EXCEPTION 'Invalid price in menu_stage';
     END IF;
 END $$;
