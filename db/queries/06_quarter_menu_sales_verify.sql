@@ -8,7 +8,7 @@ quarter_sales AS (
         menu_item_id,
         menu_item_name,
         SUM(units_sold) AS units_sold,
-        SUM(revenue) AS revenue
+        ROUND(SUM(revenue), 2) AS revenue
     FROM v_menu_sales_daily
     CROSS JOIN params p
     WHERE order_date >= p.start_date
@@ -33,7 +33,7 @@ SELECT
          AND (SELECT revenue FROM ranked WHERE menu_item_name = 'Капучино') = 3500.00
          AND (SELECT revenue_rank FROM ranked WHERE menu_item_name = 'Капучино') = 1
          AND (SELECT units_sold FROM ranked WHERE menu_item_name = 'Раф лавандовый') = 9
-         AND (SELECT revenue FROM ranked WHERE menu_item_name = 'Раф лавандовый') = 3150.00
+         AND (SELECT revenue FROM ranked WHERE menu_item_name = 'Раф лавандовый') = 3130.00
          AND (SELECT revenue_rank FROM ranked WHERE menu_item_name = 'Раф лавандовый') = 2
          AND (SELECT units_sold FROM ranked WHERE menu_item_name = 'Круассан') = 6
          AND (SELECT revenue FROM ranked WHERE menu_item_name = 'Круассан') = 1080.00

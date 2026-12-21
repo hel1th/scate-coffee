@@ -8,7 +8,7 @@ quarter_sales AS (
         menu_item_id,
         menu_item_name,
         SUM(units_sold) AS units_sold,
-        SUM(revenue) AS revenue
+        ROUND(SUM(revenue), 2) AS revenue
     FROM v_menu_sales_daily
     CROSS JOIN params p
     WHERE order_date >= p.start_date

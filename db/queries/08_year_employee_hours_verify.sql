@@ -7,9 +7,11 @@ all_employees AS (
     SELECT
         e.id AS employee_id,
         e.full_name,
-        p.name AS position_name
+        pos.name AS position_name
     FROM employees e
-    JOIN positions p ON p.id = e.position_id
+    JOIN positions pos ON pos.id = e.position_id
+    CROSS JOIN params p
+    WHERE e.hiring_day <= p.end_date
 ),
 year_hours AS (
     SELECT

@@ -10,10 +10,21 @@ order_totals AS (
         o.ordered_at,
         SUM(oi.quantity * oi.unit_price) AS subtotal,
         COALESCE((
-            SELECT SUM(-bm.points_delta)
+            SELECT SUM(
+                CASE
+                    WHEN bm.kind = 'spend' THEN -bm.points_delta
+                    WHEN bm.kind = 'reversal'
+                        AND EXISTS (
+                            SELECT 1 FROM bonus_movements orig
+                            WHERE orig.id = bm.reverses_movement_id
+                            AND orig.kind = 'spend'
+                        )
+                        THEN -bm.points_delta
+                    ELSE 0
+                END
+            )
             FROM bonus_movements bm
             WHERE bm.order_id = o.id
-              AND bm.kind = 'spend'
         ), 0) AS discount
     FROM orders o
     JOIN order_items oi ON oi.order_id = o.id

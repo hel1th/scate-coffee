@@ -5,32 +5,34 @@ WITH params AS (
         2000.00 AS vip_min_spent,
         5 AS vip_min_orders
 ),
+bonus_discounts AS (
+    SELECT
+        bm.order_id,
+        SUM(
+            CASE
+                WHEN bm.kind = 'spend'
+                    THEN -bm.points_delta
+                WHEN bm.kind = 'reversal'
+                     AND orig.kind = 'spend'
+                    THEN -bm.points_delta
+                ELSE 0
+            END
+        ) AS discount
+    FROM bonus_movements bm
+    LEFT JOIN bonus_movements orig
+        ON orig.id = bm.reverses_movement_id
+    GROUP BY bm.order_id
+),
 order_totals AS (
     SELECT
         o.id AS order_id,
         o.loyalty_card_id,
         o.ordered_at,
         SUM(oi.quantity * oi.unit_price) AS subtotal,
-        COALESCE((
-            SELECT SUM(
-                CASE
-                    WHEN bm.kind = 'spend' THEN -bm.points_delta
-                    WHEN bm.kind = 'reversal'
-                        AND EXISTS (
-                            SELECT 1
-                            FROM bonus_movements orig
-                            WHERE orig.id = bm.reverses_movement_id
-                            AND orig.kind = 'spend'
-                        )
-                        THEN -bm.points_delta
-                    ELSE 0
-                END
-            )
-            FROM bonus_movements bm
-            WHERE bm.order_id = o.id
-        ), 0) AS discount
+        COALESCE(MAX(bd.discount), 0) AS discount
     FROM orders o
     JOIN order_items oi ON oi.order_id = o.id
+    LEFT JOIN bonus_discounts bd ON bd.order_id = o.id
     WHERE o.status = 'completed'
     GROUP BY o.id, o.loyalty_card_id, o.ordered_at
 ),
@@ -50,12 +52,10 @@ card_stats AS (
     GROUP BY lc.id, lc.card_number, lc.holder_name
 ),
 classified AS (
-    SELECT
-        cs.*,
+    SELECT cs.*,
         CASE
             WHEN cs.orders_count >= p.vip_min_orders
-             AND cs.total_spent >= p.vip_min_spent
-                THEN 'VIP'
+             AND cs.total_spent >= p.vip_min_spent THEN 'VIP'
             WHEN cs.last_order_at IS NULL
               OR (cs.last_order_at AT TIME ZONE 'Europe/Moscow')::date
                  < p.as_of_date - p.lost_days
