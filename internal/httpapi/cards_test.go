@@ -24,7 +24,7 @@ func decodeResponse[T any](t *testing.T, response *httptest.ResponseRecorder) T 
 }
 
 func TestInvalidCardAndOrderRequests(t *testing.T) {
-	handler := New(nil, usecase.NewOrders(nil), usecase.NewCards(nil), nil)
+	handler := New(nil, usecase.NewOrders(nil), usecase.NewCards(nil), nil, nil)
 	for _, path := range []string{
 		"/loyalty-cards/0", "/loyalty-cards?card_number=", "/loyalty-cards/1/movements?limit=0",
 		"/orders?status=draft", "/orders?store_id=0", "/orders?ordered_from=invalid",
