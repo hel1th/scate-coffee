@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: Coffee Shop API
-  version: 0.3.0
-  description: Управление меню, заказами и картами лояльности сети кофеен.
+  version: 0.4.0
+  description: Управление меню, заказами и картами лояльности сети кофеен. Отчёты о продажах.
 
 tags:
   - name: Menu
@@ -11,6 +11,8 @@ tags:
     description: Оформление, просмотр и отмена заказов.
   - name: LoyaltyCards
     description: Карты лояльности и бонусные операции.
+  - name: Reports
+    description: Продажи за период по московскому времени. Денежные суммы в копейках.
 
 paths:
   /health:
@@ -603,8 +605,104 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /reports/average-check:
+    get:
+      tags: [Reports]
+      operationId: averageCheck
+      summary: Средний чек по точкам
+      description: Учитывает только завершённые заказы, вычитает списанные баллы. Сортировка по убыванию выручки, затем по id точки.
+      parameters:
+        - $ref: '#/components/parameters/ReportFrom'
+        - $ref: '#/components/parameters/ReportTo'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Страница отчёта. Показатели рассчитаны до разбиения на страницы.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AverageCheck'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reports/weekly-dynamics:
+    get:
+      tags: [Reports]
+      operationId: weeklyDynamics
+      summary: Недельная динамика выручки
+      description: По данным последнего обновления mv_daily_revenue. Семидневные интервалы от from, последний может быть короче. Все точки, включая недели без продаж. Сначала новые недели, затем по месту и id точки.
+      parameters:
+        - $ref: '#/components/parameters/ReportFrom'
+        - $ref: '#/components/parameters/ReportTo'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Страница отчёта. Показатели рассчитаны до разбиения на страницы.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WeeklyDynamics'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reports/pareto:
+    get:
+      tags: [Reports]
+      operationId: pareto
+      summary: Позиции, дающие первые 80% продаж точки
+      description: Суммы по ценам при продаже до скидки. Сортировка по убыванию суммы, затем по id позиции. Включает позицию, на которой доля достигла 80%. При отсутствии продаж возвращает пустой массив.
+      parameters:
+        - $ref: '#/components/parameters/ReportFrom'
+        - $ref: '#/components/parameters/ReportTo'
+        - name: store_id
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/StoreId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Страница отчёта. Показатели рассчитаны до разбиения на страницы.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ParetoItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   parameters:
+    ReportFrom:
+      name: from
+      in: query
+      required: true
+      description: Первый день периода включительно по Москве.
+      schema:
+        type: string
+        format: date
+    ReportTo:
+      name: to
+      in: query
+      required: true
+      description: Конец периода по Москве, не включается. Должен быть позже from.
+      schema:
+        type: string
+        format: date
     CardId:
       name: id
       in: path
@@ -761,6 +859,71 @@ components:
             message: Внутренняя ошибка сервера.
 
   schemas:
+    Percent:
+      type: number
+      minimum: 0
+      maximum: 100
+      description: Доля в процентах с округлением до сотых.
+    AverageCheck:
+      type: object
+      required: [store_id, store_name, total_revenue_kopecks, orders_count, avg_check_kopecks, revenue_share_percent]
+      properties:
+        store_id:
+          $ref: '#/components/schemas/StoreId'
+        store_name:
+          type: string
+        total_revenue_kopecks:
+          $ref: '#/components/schemas/AmountKopecks'
+        orders_count:
+          type: integer
+          format: int64
+          minimum: 1
+        avg_check_kopecks:
+          $ref: '#/components/schemas/AmountKopecks'
+        revenue_share_percent:
+          $ref: '#/components/schemas/Percent'
+    WeeklyDynamics:
+      type: object
+      required: [week_start, store_id, store_name, weekly_revenue_kopecks, prev_week_revenue_kopecks, revenue_diff_kopecks, store_rank]
+      properties:
+        week_start:
+          type: string
+          format: date
+        store_id:
+          $ref: '#/components/schemas/StoreId'
+        store_name:
+          type: string
+        weekly_revenue_kopecks:
+          $ref: '#/components/schemas/AmountKopecks'
+        prev_week_revenue_kopecks:
+          type: integer
+          format: int64
+          nullable: true
+          description: Выручка предыдущей недели в копейках. В первой неделе периода null.
+        revenue_diff_kopecks:
+          type: integer
+          format: int64
+          nullable: true
+          description: Разница с предыдущей неделей в копейках. В первой неделе периода null.
+        store_rank:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Место точки по выручке за неделю. При равной выручке места совпадают.
+    ParetoItem:
+      type: object
+      required: [menu_item_id, menu_item_name, total_revenue_kopecks, share_percent, cumulative_percent]
+      properties:
+        menu_item_id:
+          $ref: '#/components/schemas/MenuItemId'
+        menu_item_name:
+          type: string
+        total_revenue_kopecks:
+          $ref: '#/components/schemas/AmountKopecks'
+        share_percent:
+          $ref: '#/components/schemas/Percent'
+        cumulative_percent:
+          $ref: '#/components/schemas/Percent'
     MenuItemId:
       type: integer
       format: int64

@@ -15,19 +15,24 @@ import (
 )
 
 type api struct {
-	menu   *usecase.Menu
-	orders *usecase.Orders
-	cards  *usecase.Cards
-	ping   func(context.Context) error
+	menu    *usecase.Menu
+	orders  *usecase.Orders
+	cards   *usecase.Cards
+	reports usecase.Reports
+	ping    func(context.Context) error
 }
 
-func New(menu *usecase.Menu, orders *usecase.Orders, cards *usecase.Cards, ping func(context.Context) error) http.Handler {
-	a := &api{menu: menu, orders: orders, cards: cards, ping: ping}
+func New(menu *usecase.Menu, orders *usecase.Orders, cards *usecase.Cards, reports usecase.Reports, ping func(context.Context) error) http.Handler {
+	a := &api{menu: menu, orders: orders, cards: cards, reports: reports, ping: ping}
 	router := chi.NewRouter()
 	router.Use(middleware.GetHead)
 
 	router.Get("/health", a.health)
 	router.Get("/ready", a.ready)
+
+	router.Get("/reports/average-check", a.averageCheck)
+	router.Get("/reports/weekly-dynamics", a.weeklyDynamics)
+	router.Get("/reports/pareto", a.pareto)
 
 	router.Get("/menu", a.listMenu)
 	router.Post("/menu", a.createMenuItem)

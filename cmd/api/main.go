@@ -45,7 +45,7 @@ func run() error {
 		addr = ":8080"
 	}
 	store := postgres.New(pool)
-	handler := httpapi.New(usecase.NewMenu(store), usecase.NewOrders(store), usecase.NewCards(store), pool.Ping)
+	handler := httpapi.New(usecase.NewMenu(store), usecase.NewOrders(store), usecase.NewCards(store), store, pool.Ping)
 	server := &http.Server{
 		Addr:              addr,
 		Handler:           handler,
