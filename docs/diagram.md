@@ -2,26 +2,26 @@
 
 ```mermaid
 erDiagram
-    stores {
+    positions {
         bigint id PK
-        text address
-        text start_time "начало работы точки"
-        text end_time "окончание работы точки"
-        bigint supervisor_id FK
+        varchar(100) name UK
+        numeric current_rate
     }
 
     employees {
         bigint id PK
-        text full_name
+        varchar(150) full_name
         bigint position_id FK
         date hiring_day
-        date dismissal_date "может быть NULL"
+        date dismissal_date "NULL"
     }
 
-    positions {
+    stores {
         bigint id PK
-        text name UK
-        numeric current_rate "текущая ставка"
+        varchar(255) address
+        timetz start_time
+        timetz end_time
+        bigint supervisor_id FK "NULL"
     }
 
     shifts {
@@ -32,65 +32,65 @@ erDiagram
         timestamptz end_time
     }
 
-    menu {
+    loyalty_cards {
         bigint id PK
-        text name
-        text description
-        text nutrition_facts
-        numeric price "текущая цена"
-        boolean is_available
+        varchar(20) card_number UK
+        varchar(150) holder_name
+        date birth_date "NULL"
     }
 
     orders {
         bigint id PK
         bigint store_id FK
-        bigint loyalty_card_id FK "NULL для заказа без карты"
-        text status "draft, completed, cancelled"
-        timestamptz ordered_at "заполняется при оформлении"
+        bigint loyalty_card_id FK "NULL"
+        varchar(20) status "draft, completed, cancelled"
+        timestamptz ordered_at "NULL"
+    }
+
+    menu {
+        bigint id PK
+        varchar(100) name UK
+        text description "NULL"
+        varchar(100) nutrition_facts "NULL"
+        numeric price
+        boolean is_available
     }
 
     order_items {
         bigint id PK
-        bigint order_id FK
-        bigint menu_item_id FK
+        bigint order_id FK "часть пары U1"
+        bigint menu_item_id FK "часть пары U1"
         integer quantity
-        numeric unit_price "цена единицы при продаже"
-    }
-
-    loyalty_cards {
-        bigint id PK
-        text card_number UK
-        text holder_name
-        date birth_date "может быть NULL"
+        numeric unit_price "цена при продаже"
     }
 
     bonus_movements {
         bigint id PK
         bigint order_id FK
-        text kind "earn, spend, reversal"
-        integer points_delta "изменение баланса со знаком"
+        varchar(20) kind "earn, spend, reversal"
+        integer points_delta
         timestamptz created_at
         timestamptz available_at
-        bigint reverses_movement_id FK, UK "заполняется для сторно"
+        bigint reverses_movement_id FK, UK "NULL"
     }
 
     audit_log {
         bigint id PK
-        text entity_name "orders или menu"
+        varchar(50) entity_name "orders или menu"
         bigint entity_id
-        text operation "INSERT, UPDATE, DELETE"
+        varchar(10) operation
         timestamptz changed_at
-        text database_user
-        jsonb old_data
-        jsonb new_data
+        varchar(63) database_user
+        jsonb old_data "NULL"
+        jsonb new_data "NULL"
     }
 
     positions ||..o{ employees : "назначена сотруднику"
     employees ||..o{ stores : "руководит"
     employees ||..o{ shifts : "отрабатывает"
-    stores ||..o{ shifts : "принимает смены"
-    stores ||..o{ orders : "принимает заказы"
-    loyalty_cards |o..o{ orders : "применяется к заказу"
+    stores ||..o{ shifts : "место смены"
+    stores ||..o{ orders : "принимает"
+    loyalty_cards |o..o{ orders : "применяется"
     orders ||..o{ order_items : "содержит"
     menu ||..o{ order_items : "входит в заказ"
     orders ||..o{ bonus_movements : "порождает операции"
