@@ -75,6 +75,11 @@ SET status = 'completed',
     ordered_at = (CURRENT_DATE - INTERVAL '1 year' + (id % 365) * INTERVAL '1 day')::timestamptz
 WHERE id <= :orders_count;
 
+-- Отменяем каждый 10-й заказ
+UPDATE orders
+SET status = 'cancelled'
+WHERE id % 10 = 0;
+
 INSERT INTO bonus_movements (order_id, kind, points_delta, created_at, available_at)
 SELECT
     o.id,
@@ -87,6 +92,22 @@ JOIN order_items oi ON oi.order_id = o.id
 WHERE o.loyalty_card_id IS NOT NULL
 GROUP BY o.id, o.ordered_at
 HAVING FLOOR(SUM(oi.quantity * oi.unit_price) * 0.05) > 0;
+
+-- Добавляем списания баллов для части заказов с картой
+INSERT INTO bonus_movements (order_id, kind, points_delta, created_at, available_at)
+SELECT
+    o.id,
+    'spend',
+    -LEAST(50, FLOOR(SUM(oi.quantity * oi.unit_price) * 0.1)::int),
+    o.ordered_at,
+    o.ordered_at
+FROM orders o
+JOIN order_items oi ON oi.order_id = o.id
+WHERE o.loyalty_card_id IS NOT NULL
+  AND o.id % 7 = 0
+  AND o.status = 'completed'
+GROUP BY o.id, o.ordered_at
+HAVING FLOOR(SUM(oi.quantity * oi.unit_price) * 0.1) > 0;
 
 SELECT setval(pg_get_serial_sequence('positions', 'id'), (SELECT MAX(id) FROM positions));
 SELECT setval(pg_get_serial_sequence('stores', 'id'), (SELECT MAX(id) FROM stores));
