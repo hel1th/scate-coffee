@@ -33,9 +33,9 @@ SELECT
     o.loyalty_card_id,
     o.status,
     o.ordered_at,
-    COALESCE(ois.subtotal, 0)::numeric(10,2) AS subtotal,
-    COALESCE(od.discount, 0)::numeric(10,2) AS discount,
-    (COALESCE(ois.subtotal, 0) - COALESCE(od.discount, 0))::numeric(10,2) AS total
+    COALESCE(ois.subtotal, 0) AS subtotal,
+    COALESCE(od.discount, 0) AS discount,
+    COALESCE(ois.subtotal, 0) - COALESCE(od.discount, 0) AS total
 FROM orders o
 LEFT JOIN order_items_sum ois ON ois.order_id = o.id
 LEFT JOIN order_discount od ON od.order_id = o.id;

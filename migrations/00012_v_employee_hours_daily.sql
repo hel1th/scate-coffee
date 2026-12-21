@@ -35,5 +35,6 @@ GROUP BY
 
 -- +goose Down
 -- +goose StatementBegin
+DROP VIEW IF EXISTS v_employee_hours_yearly;
 DROP VIEW IF EXISTS v_employee_hours_daily;
 -- +goose StatementEnd

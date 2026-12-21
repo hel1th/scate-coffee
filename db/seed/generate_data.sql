@@ -75,39 +75,104 @@ SET status = 'completed',
     ordered_at = (CURRENT_DATE - INTERVAL '1 year' + (id % 365) * INTERVAL '1 day')::timestamptz
 WHERE id <= :orders_count;
 
--- Отменяем каждый 10-й заказ
-UPDATE orders
-SET status = 'cancelled'
-WHERE id % 10 = 0;
+-- Последовательно обрабатываем бонусы по заказам каждой карты.
+-- Сначала списываем доступные баллы, затем начисляем 5% от суммы после скидки.
+-- Каждый десятый заказ отменяем сразу после его бонусных операций.
 
-INSERT INTO bonus_movements (order_id, kind, points_delta, created_at, available_at)
-SELECT
-    o.id,
-    'earn',
-    FLOOR(SUM(oi.quantity * oi.unit_price) * 0.05)::int,
-    o.ordered_at,
-    o.ordered_at + INTERVAL '1 hour'
-FROM orders o
-JOIN order_items oi ON oi.order_id = o.id
-WHERE o.loyalty_card_id IS NOT NULL
-GROUP BY o.id, o.ordered_at
-HAVING FLOOR(SUM(oi.quantity * oi.unit_price) * 0.05) > 0;
+DO $$
+DECLARE
+    v_order RECORD;
+    v_subtotal NUMERIC;
+    v_available BIGINT;
+    v_spend INTEGER;
+    v_earn INTEGER;
+BEGIN
+    FOR v_order IN
+        SELECT
+            o.id,
+            o.loyalty_card_id,
+            o.ordered_at,
+            SUM(oi.quantity * oi.unit_price) AS subtotal
+        FROM orders o
+        JOIN order_items oi ON oi.order_id = o.id
+        WHERE o.loyalty_card_id IS NOT NULL
+          AND o.status = 'completed'
+        GROUP BY o.id, o.loyalty_card_id, o.ordered_at
+        ORDER BY o.loyalty_card_id, o.ordered_at, o.id
+    LOOP
+        v_subtotal := v_order.subtotal;
 
--- Добавляем списания баллов для части заказов с картой
-INSERT INTO bonus_movements (order_id, kind, points_delta, created_at, available_at)
-SELECT
-    o.id,
-    'spend',
-    -LEAST(50, FLOOR(SUM(oi.quantity * oi.unit_price) * 0.1)::int),
-    o.ordered_at,
-    o.ordered_at
-FROM orders o
-JOIN order_items oi ON oi.order_id = o.id
-WHERE o.loyalty_card_id IS NOT NULL
-  AND o.id % 7 = 0
-  AND o.status = 'completed'
-GROUP BY o.id, o.ordered_at
-HAVING FLOOR(SUM(oi.quantity * oi.unit_price) * 0.1) > 0;
+        -- Получаем фактически доступный баланс карты.
+        v_available := GREATEST(
+            0,
+            loyalty_available_balance(
+                v_order.loyalty_card_id,
+                clock_timestamp()
+            )
+        );
+
+        -- Планируемое списание: до 10% суммы, максимум 50 баллов.
+        -- Списание не может превышать доступный баланс.
+        v_spend := LEAST(
+            50,
+            FLOOR(v_subtotal * 0.10)::INTEGER,
+            FLOOR(v_subtotal)::INTEGER,
+            v_available::INTEGER
+        );
+
+        IF v_spend > 0 THEN
+            INSERT INTO bonus_movements (
+                order_id,
+                kind,
+                points_delta,
+                created_at,
+                available_at
+            )
+            VALUES (
+                v_order.id,
+                'spend',
+                -v_spend,
+                v_order.ordered_at,
+                v_order.ordered_at
+            );
+        END IF;
+
+        -- Начисляем 5% от суммы, оставшейся после скидки.
+        v_earn := FLOOR(
+            (v_subtotal - v_spend) * 0.05
+        )::INTEGER;
+
+        IF v_earn > 0 THEN
+            INSERT INTO bonus_movements (
+                order_id,
+                kind,
+                points_delta,
+                created_at,
+                available_at
+            )
+            VALUES (
+                v_order.id,
+                'earn',
+                v_earn,
+                v_order.ordered_at,
+                v_order.ordered_at + INTERVAL '1 hour'
+            );
+        END IF;
+
+        -- Отменяем каждый десятый заказ сразу после его бонусных операций.
+        -- Функция сама создаст необходимые reversal.
+        IF v_order.id % 10 = 0 THEN
+            PERFORM cancel_order(v_order.id);
+        END IF;
+    END LOOP;
+
+    -- Отменяем каждый десятый заказ без карты.
+    UPDATE orders
+    SET status = 'cancelled'
+    WHERE id % 10 = 0
+      AND loyalty_card_id IS NULL;
+END;
+$$;
 
 SELECT setval(pg_get_serial_sequence('positions', 'id'), (SELECT MAX(id) FROM positions));
 SELECT setval(pg_get_serial_sequence('stores', 'id'), (SELECT MAX(id) FROM stores));
