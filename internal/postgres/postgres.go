@@ -1,12 +1,25 @@
 package postgres
 
-import "github.com/jackc/pgx/v5/pgxpool"
+import (
+	"context"
 
-type Store struct {
-	pool *pgxpool.Pool
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// DB is implemented by both pgxpool.Pool and pgx.Tx.
+type DB interface {
+	Begin(context.Context) (pgx.Tx, error)
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-func New(pool *pgxpool.Pool) *Store {
+type Store struct {
+	pool DB
+}
+
+func New(pool DB) *Store {
 	return &Store{pool: pool}
 }
 

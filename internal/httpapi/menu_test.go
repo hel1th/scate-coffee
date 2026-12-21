@@ -37,7 +37,7 @@ func apiRequest(t *testing.T, handler http.Handler, method, path, body string, s
 }
 
 func TestMenuInvalidRequests(t *testing.T) {
-	handler := New(usecase.NewMenu(nil), nil, nil, nil)
+	handler := New(usecase.NewMenu(nil), nil, nil, nil, nil)
 	for _, query := range []string{"sort=", "sort=unknown", "limit=0", "limit=101", "offset=-1"} {
 		apiRequest(t, handler, "GET", "/menu?"+query, "", 400, "invalid_request")
 	}
@@ -81,7 +81,7 @@ func testPool(t *testing.T) *pgxpool.Pool {
 
 func testHandler(pool *pgxpool.Pool) http.Handler {
 	store := postgres.New(pool)
-	return New(usecase.NewMenu(store), usecase.NewOrders(store), usecase.NewCards(store), pool.Ping)
+	return New(usecase.NewMenu(store), usecase.NewOrders(store), usecase.NewCards(store), store, pool.Ping)
 }
 
 func TestMenuCRUD(t *testing.T) {

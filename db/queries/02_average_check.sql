@@ -1,3 +1,7 @@
+-- Оплаченный средний чек, как в API.
+SELECT * FROM report_average_check('2026-12-07', '2026-12-14');
+
+-- Для сравнения — стоимость позиций до списания бонусов.
 WITH params AS (
     SELECT 
         '2026-12-07 00:00:00+03'::timestamptz AS start_date,
