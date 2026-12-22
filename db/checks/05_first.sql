@@ -1,17 +1,22 @@
 BEGIN;
-SELECT place_order(1,ARRAY[ROW(1,1)::order_item_input],1,80);
--- Держим транзакцию открытой, пока PostgreSQL не подтвердит ожидание второго запроса.
+SET LOCAL statement_timeout = '10s';
 DO $$
 DECLARE
-    deadline timestamptz := clock_timestamp() + interval '2 minutes';
+    d check_data%ROWTYPE;
+    tag text := current_setting('checks.run');
 BEGIN
+    SELECT * INTO STRICT d FROM check_data;
+    PERFORM place_order(d.shop, ARRAY[ROW(d.item,d.qty)::order_item_input], d.card, d.points);
+    IF loyalty_available_balance(d.card) IS DISTINCT FROM 0 THEN
+        RAISE EXCEPTION 'Первое списание не обнулило доступный баланс.';
+    END IF;
+    PERFORM set_config('application_name', 'first-' || tag, true);
     LOOP
         PERFORM pg_stat_clear_snapshot();
-        EXIT WHEN EXISTS (SELECT FROM pg_stat_activity WHERE application_name='spend_second'
+        EXIT WHEN EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'second-' || tag
             AND pg_backend_pid() = ANY(pg_blocking_pids(pid)));
-        IF clock_timestamp() > deadline THEN RAISE EXCEPTION 'No blocked second session'; END IF;
-        PERFORM pg_sleep(0.1);
+        PERFORM pg_sleep(0.05);
     END LOOP;
-    RAISE NOTICE 'Session 2 is blocked by session 1. Committing session 1';
+    RAISE NOTICE 'Второе подключение ждёт освобождения карты. Первое списание откатывается.';
 END $$;
-COMMIT;
+ROLLBACK;

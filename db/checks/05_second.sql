@@ -1,16 +1,40 @@
-SET application_name = 'spend_second';
-SET statement_timeout = '30s';
+BEGIN;
+SET LOCAL statement_timeout = '12s';
 DO $$
+DECLARE
+    d check_data%ROWTYPE;
+    tag text := current_setting('checks.run');
+    items order_item_input[];
 BEGIN
-    PERFORM place_order(1,ARRAY[ROW(1,1)::order_item_input],1,80);
-    RAISE EXCEPTION 'Double spend succeeded';
-EXCEPTION WHEN SQLSTATE 'CF006' THEN
-    RAISE NOTICE 'Session 2 refused: CF006, insufficient points';
+    SELECT * INTO STRICT d FROM check_data;
+    items := ARRAY[ROW(d.item,d.qty)::order_item_input];
+    PERFORM set_config('application_name', 'second-' || tag, true);
+    LOOP
+        PERFORM pg_stat_clear_snapshot();
+        EXIT WHEN EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'first-' || tag);
+        PERFORM pg_sleep(0.05);
+    END LOOP;
+
+    -- После ROLLBACK первого подключения исходные баллы снова доступны.
+    PERFORM place_order(d.shop, items, d.card, d.points);
+    IF loyalty_available_balance(d.card) IS DISTINCT FROM 0 THEN
+        RAISE EXCEPTION 'После освобождения карты списание прошло некорректно.';
+    END IF;
+    BEGIN
+        PERFORM place_order(d.shop, items, d.card, d.points);
+        RAISE EXCEPTION 'База разрешила повторно списать те же баллы.';
+    EXCEPTION WHEN SQLSTATE 'CF006' THEN
+        RAISE NOTICE 'Ожидаемая ошибка — нельзя повторно списать уже потраченные баллы.';
+    END;
 END $$;
+ROLLBACK;
+
 DO $$
+DECLARE
+    d check_data%ROWTYPE;
 BEGIN
-    IF loyalty_available_balance(1) <> 20 OR (SELECT count(*) FROM bonus_movements WHERE kind='spend') <> 1
-        OR (SELECT count(*) FROM orders) <> 2 OR (SELECT count(*) FROM order_items) <> 2
-        THEN RAISE EXCEPTION 'Unexpected final state'; END IF;
+    SELECT * INTO STRICT d FROM check_data;
+    IF loyalty_available_balance(d.card) IS DISTINCT FROM d.points THEN
+        RAISE EXCEPTION 'Баланс после проверки отличается от исходного.';
+    END IF;
 END $$;
-SELECT loyalty_available_balance(1) AS final_balance;

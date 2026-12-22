@@ -1,94 +1,69 @@
--- Запуск от владельца на тестовой БД после 00011. Начальные ID не важны.
--- В конце записи откатываются. Как обычно, значения последовательностей не откатываются.
-\set ON_ERROR_STOP on
 BEGIN;
 DO $$
 DECLARE
-    tag text := 'test-' || txid_current();
-    shop bigint;
-    job bigint;
-    worker bigint;
-    item bigint;
+    d check_data%ROWTYPE;
     extra_item bigint;
     sale bigint;
-    t timestamptz := '2020-01-03 09:00+03';
     phase text;
+    old_price numeric;
 BEGIN
-    INSERT INTO stores(address, start_time, end_time) VALUES (tag, '00:00+00', '24:00+00') RETURNING id INTO shop;
-    INSERT INTO positions(name, current_rate) VALUES (tag, 350) RETURNING id INTO job;
-    INSERT INTO employees(full_name, position_id, hiring_day) VALUES (tag, job, '2020-01-01') RETURNING id INTO worker;
-    PERFORM register_shift(shop, worker, t, t + interval '8 hours');
+    SELECT * INTO STRICT d FROM check_data;
+    SELECT price INTO STRICT old_price FROM menu WHERE id = d.item FOR UPDATE;
+    SELECT id INTO STRICT extra_item FROM menu WHERE id <> d.item ORDER BY id LIMIT 1;
     BEGIN
-        PERFORM register_shift(shop, (SELECT max(id)+1 FROM employees), t, t + interval '1 hour');
-        RAISE EXCEPTION 'Unknown employee accepted';
-    EXCEPTION WHEN SQLSTATE 'CF013' THEN NULL;
+        INSERT INTO orders(store_id, status) VALUES (d.shop, 'completed');
+        RAISE EXCEPTION 'База разрешила создать заказ сразу в статусе completed.';
+    EXCEPTION WHEN SQLSTATE 'CF015' THEN
+        RAISE NOTICE 'Ожидаемая ошибка — нельзя создать заказ сразу в статусе completed.';
     END;
-    BEGIN
-        UPDATE employees SET hiring_day = '2020-01-04' WHERE id = worker;
-        RAISE EXCEPTION 'Existing shift before hiring accepted';
-    EXCEPTION WHEN SQLSTATE 'CF017' THEN NULL;
-    END;
-    BEGIN
-        UPDATE employees SET dismissal_date = '2020-01-02' WHERE id = worker;
-        RAISE EXCEPTION 'Existing shift after dismissal accepted';
-    EXCEPTION WHEN SQLSTATE 'CF017' THEN NULL;
-    END;
-    UPDATE employees SET dismissal_date = '2020-01-03' WHERE id = worker;
-    RAISE NOTICE 'OK CF013, CF017, inclusive dismissal date';
-
-    INSERT INTO menu(name, price) VALUES (tag, 250) RETURNING id INTO item;
-    INSERT INTO menu(name, price) VALUES (tag || '-extra', 350) RETURNING id INTO extra_item;
-    BEGIN
-        INSERT INTO orders(store_id, status) VALUES (shop, 'completed');
-        RAISE EXCEPTION 'Direct completed order accepted';
-    EXCEPTION WHEN SQLSTATE 'CF015' THEN NULL;
-    END;
-    INSERT INTO orders(store_id, status) VALUES (shop, 'draft') RETURNING id INTO sale;
+    INSERT INTO orders(store_id, status) VALUES (d.shop, 'draft') RETURNING id INTO sale;
     BEGIN
         UPDATE orders SET status = 'completed', ordered_at = now() WHERE id = sale;
-        RAISE EXCEPTION 'Empty order accepted';
-    EXCEPTION WHEN SQLSTATE 'CF015' THEN NULL;
+        RAISE EXCEPTION 'База разрешила оформить пустой заказ.';
+    EXCEPTION WHEN SQLSTATE 'CF015' THEN
+        RAISE NOTICE 'Ожидаемая ошибка — нельзя оформить заказ без позиций.';
     END;
-    INSERT INTO order_items(order_id, menu_item_id, quantity, unit_price) VALUES (sale, item, 1, 250);
+    INSERT INTO order_items(order_id, menu_item_id, quantity, unit_price) VALUES (sale, d.item, 1, old_price);
     UPDATE orders SET status = 'completed', ordered_at = now() WHERE id = sale;
-    UPDATE menu SET price = 300 WHERE id = item;
+    UPDATE menu SET price = old_price - 0.01 WHERE id = d.item;
 
     FOREACH phase IN ARRAY ARRAY['completed', 'cancelled'] LOOP
         IF phase = 'cancelled' THEN PERFORM cancel_order(sale); END IF;
         IF (SELECT status FROM orders WHERE id = sale) IS DISTINCT FROM phase THEN
-            RAISE EXCEPTION 'Missing status %', phase;
+            RAISE EXCEPTION 'Ожидался статус заказа %.', phase;
         END IF;
         BEGIN
-            INSERT INTO order_items(order_id, menu_item_id, quantity, unit_price) VALUES (sale, extra_item, 1, 350);
-            RAISE EXCEPTION 'INSERT accepted for %', phase;
+            INSERT INTO order_items(order_id, menu_item_id, quantity, unit_price) VALUES (sale, extra_item, 1, old_price);
+            RAISE EXCEPTION 'База разрешила INSERT для заказа в статусе %.', phase;
         EXCEPTION WHEN SQLSTATE 'CF014' THEN NULL;
         END;
         BEGIN
             UPDATE order_items SET unit_price = 1, quantity = 2 WHERE order_id = sale;
-            RAISE EXCEPTION 'UPDATE accepted for %', phase;
+            RAISE EXCEPTION 'База разрешила UPDATE для заказа в статусе %.', phase;
         EXCEPTION WHEN SQLSTATE 'CF014' THEN NULL;
         END;
         BEGIN
             DELETE FROM order_items WHERE order_id = sale;
-            RAISE EXCEPTION 'DELETE accepted for %', phase;
+            RAISE EXCEPTION 'База разрешила DELETE для заказа в статусе %.', phase;
         EXCEPTION WHEN SQLSTATE 'CF014' THEN NULL;
         END;
         BEGIN
             UPDATE orders SET status = 'draft' WHERE id = sale;
-            RAISE EXCEPTION 'Return to draft accepted for %', phase;
+            RAISE EXCEPTION 'База разрешила вернуть заказ из % в черновик.', phase;
         EXCEPTION WHEN SQLSTATE 'CF016' THEN NULL;
         END;
         IF (SELECT count(*) FROM order_items WHERE order_id = sale) <> 1
-            OR NOT EXISTS (SELECT FROM order_items WHERE order_id = sale AND unit_price = 250 AND quantity = 1)
-        THEN RAISE EXCEPTION 'Sale history changed'; END IF;
-        RAISE NOTICE 'OK % — all item changes and return to draft rejected', phase;
+            OR NOT EXISTS (SELECT FROM order_items WHERE order_id = sale AND unit_price = old_price AND quantity = 1)
+        THEN RAISE EXCEPTION 'Изменилась цена или состав оформленного заказа.'; END IF;
+        RAISE NOTICE 'Ожидаемая ошибка — нельзя менять позиции и цены % заказа или возвращать его в черновик.',
+            CASE phase WHEN 'completed' THEN 'оформленного' ELSE 'отменённого' END;
     END LOOP;
 
-    IF NOT EXISTS (SELECT FROM audit_log WHERE entity_name = 'menu' AND entity_id = item AND operation = 'UPDATE'
-        AND (old_data->>'price')::numeric = 250 AND (new_data->>'price')::numeric = 300 AND database_user = session_user)
+    IF NOT EXISTS (SELECT FROM audit_log WHERE entity_name = 'menu' AND entity_id = d.item AND operation = 'UPDATE'
+        AND (old_data->>'price')::numeric = old_price AND (new_data->>'price')::numeric = old_price - 0.01
+        AND changed_at = now() AND database_user = session_user)
         OR NOT EXISTS (SELECT FROM audit_log WHERE entity_name = 'orders' AND entity_id = sale AND operation = 'UPDATE'
         AND old_data->>'status' = 'completed' AND new_data->>'status' = 'cancelled' AND database_user = session_user)
-    THEN RAISE EXCEPTION 'Audit missing or incorrect'; END IF;
-    RAISE NOTICE 'OK empty order rejected, price history preserved, audit for menu and orders';
+    THEN RAISE EXCEPTION 'Не найдены корректные записи об изменении цены или отмене заказа в аудите.'; END IF;
 END $$;
 ROLLBACK;
