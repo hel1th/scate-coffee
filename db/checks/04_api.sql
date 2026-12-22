@@ -1,37 +1,47 @@
 BEGIN;
 DO $$
 DECLARE
-    oid_created bigint;
-    stmt text;
+    d check_data%ROWTYPE;
+    missing bigint;
+    sale bigint;
+    before_rows bigint[];
+    after_rows bigint[];
 BEGIN
-    IF current_user <> 'coffee_api' THEN RAISE EXCEPTION 'Wrong role'; END IF;
-    FOREACH stmt IN ARRAY ARRAY[
-        'INSERT INTO bonus_movements(order_id,kind,points_delta,available_at) VALUES (1,''earn'',1,now())',
-        'UPDATE bonus_movements SET points_delta=200 WHERE order_id=1',
-        'DELETE FROM bonus_movements WHERE order_id=1',
-        'TRUNCATE bonus_movements'
-    ] LOOP
-        BEGIN
-            EXECUTE stmt;
-            RAISE EXCEPTION 'Allowed: %', stmt;
-        EXCEPTION WHEN insufficient_privilege THEN NULL;
-        END;
-    END LOOP;
+    SELECT * INTO STRICT d FROM check_data;
+    IF current_user <> 'coffee_api' THEN
+        RAISE EXCEPTION 'Проверку прав нужно запускать от coffee_api.';
+    END IF;
+    -- Проверяем права без попытки очистить общий журнал.
+    IF has_table_privilege('bonus_movements', 'INSERT,UPDATE,DELETE,TRUNCATE')
+       OR has_any_column_privilege('bonus_movements', 'INSERT,UPDATE') THEN
+        RAISE EXCEPTION 'У coffee_api есть права на прямую запись в журнал бонусов.';
+    END IF;
+    RAISE NOTICE 'Через coffee_api нельзя напрямую изменять или очищать журнал бонусов.';
+
+    SELECT max(id) + 1 INTO missing FROM menu;
+    SELECT ARRAY[(SELECT count(*) FROM orders), (SELECT count(*) FROM order_items),
+                 (SELECT count(*) FROM bonus_movements)] INTO before_rows;
     BEGIN
-        -- Первая позиция уже добавлена, вторая отсутствует в меню.
-        PERFORM place_order(1, ARRAY[ROW(1,1),ROW(999,1)]::order_item_input[],1,0);
-        RAISE EXCEPTION 'Invalid order accepted';
-    EXCEPTION WHEN SQLSTATE 'CF003' THEN NULL;
+        PERFORM place_order(d.shop, ARRAY[ROW(d.item,1),ROW(missing,1)]::order_item_input[], d.card, 0);
+        RAISE EXCEPTION 'Оформлен заказ с отсутствующей позицией.';
+    EXCEPTION WHEN SQLSTATE 'CF003' THEN
+        RAISE NOTICE 'Ожидаемая ошибка — нельзя оформить заказ с позицией, которой нет в меню.';
     END;
-    IF (SELECT count(*) FROM orders) <> 1 OR (SELECT count(*) FROM order_items) <> 1
-        OR (SELECT count(*) FROM bonus_movements) <> 1 THEN RAISE EXCEPTION 'Partial order'; END IF;
-    RAISE NOTICE 'Rollback OK: 0 new orders, 0 new items, 0 new movements';
-    oid_created := place_order(1,ARRAY[ROW(1,1)::order_item_input],1,80);
-    IF loyalty_available_balance(1) <> 20 THEN RAISE EXCEPTION 'Spend failed'; END IF;
-    PERFORM cancel_order(oid_created);
-    IF loyalty_available_balance(1) <> 100 OR NOT EXISTS (SELECT FROM orders WHERE id=oid_created AND status='cancelled')
-        THEN RAISE EXCEPTION 'Cancellation failed'; END IF;
-    UPDATE menu SET price=80 WHERE id=1;
-    RAISE NOTICE 'coffee_api OK: journal protected, order cancelled, 100 points restored';
+    SELECT ARRAY[(SELECT count(*) FROM orders), (SELECT count(*) FROM order_items),
+                 (SELECT count(*) FROM bonus_movements)] INTO after_rows;
+    IF after_rows IS DISTINCT FROM before_rows THEN
+        RAISE EXCEPTION 'После ошибки в базе осталась часть заказа.';
+    END IF;
+
+    sale := place_order(d.shop, ARRAY[ROW(d.item,d.qty)::order_item_input], d.card, d.points);
+    IF loyalty_available_balance(d.card) IS DISTINCT FROM 0 THEN
+        RAISE EXCEPTION 'Списание не соответствует доступному балансу.';
+    END IF;
+    PERFORM cancel_order(sale);
+    IF loyalty_available_balance(d.card) IS DISTINCT FROM d.points OR NOT EXISTS
+        (SELECT FROM orders WHERE id = sale AND status = 'cancelled') THEN
+        RAISE EXCEPTION 'Отмена заказа не восстановила баланс или статус.';
+    END IF;
+    UPDATE menu SET price = price WHERE id = d.item;
 END $$;
 ROLLBACK;

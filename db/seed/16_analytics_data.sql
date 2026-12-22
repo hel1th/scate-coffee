@@ -130,6 +130,49 @@ SELECT setval(pg_get_serial_sequence('bonus_movements', 'id'), (SELECT MAX(id) F
 -- Отмена заказа 23 через реальную функцию: создаёт reversal -17 и ставит status = cancelled
 SELECT cancel_order(23);
 
+-- Фиксируем дату отмены для воспроизводимости контрольных данных.
+UPDATE bonus_movements r
+SET
+    created_at = '2026-12-11 12:00:00+03'::timestamptz,
+    available_at = GREATEST(
+        '2026-12-11 12:00:00+03'::timestamptz,
+        orig.available_at
+    )
+FROM bonus_movements orig
+WHERE r.order_id = 23
+  AND r.kind = 'reversal'
+  AND orig.id = r.reverses_movement_id;
+
+-- Недостающие начисления за заказы с картами лояльности.
+INSERT INTO bonus_movements (
+    id,
+    order_id,
+    kind,
+    points_delta,
+    created_at,
+    available_at,
+    reverses_movement_id
+)
+OVERRIDING SYSTEM VALUE
+SELECT
+    b.id,
+    o.id,
+    'earn',
+    b.points,
+    o.ordered_at,
+    o.ordered_at + INTERVAL '1 hour',
+    NULL
+FROM (
+    VALUES
+        (12, 14, 10),
+        (13, 15, 9),
+        (14, 18, 25),
+        (15, 20, 23),
+        (16, 21, 9),
+        (17, 22, 17)
+) AS b(id, order_id, points)
+JOIN orders o ON o.id = b.order_id;
+
 SELECT setval(pg_get_serial_sequence('stores', 'id'), (SELECT MAX(id) FROM stores));
 SELECT setval(pg_get_serial_sequence('positions', 'id'), (SELECT MAX(id) FROM positions));
 SELECT setval(pg_get_serial_sequence('employees', 'id'), (SELECT MAX(id) FROM employees));

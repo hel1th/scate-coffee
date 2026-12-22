@@ -44,22 +44,37 @@ history AS (
 )
 SELECT
     CASE
-        WHEN (SELECT COUNT(*) FROM history) = 7
-         AND (SELECT balance_after FROM history WHERE id = 10) = 0
-         AND (SELECT balance_after_available FROM history WHERE id = 10) = 17
-         AND (SELECT balance_after FROM history WHERE id = 5) = 17
-         AND (SELECT balance_after_available FROM history WHERE id = 5) = 54
-         AND (SELECT balance_after FROM history WHERE id = 3) = 34
-         AND (SELECT balance_after_available FROM history WHERE id = 3) = 34
-         AND (SELECT balance_after FROM history WHERE id = 4) = 34
-         AND (SELECT balance_after_available FROM history WHERE id = 4) = 68
-         AND (SELECT balance_after FROM history WHERE id = 2) = 68
-         AND (SELECT balance_after_available FROM history WHERE id = 2) = 98
-         AND (SELECT balance_after FROM history WHERE id = 1) = 98
-         AND (SELECT balance_after_available FROM history WHERE id = 1) = 140
-         AND (SELECT balance_after FROM history WHERE id = 11) = 123
-         AND (SELECT balance_after_available FROM history WHERE id = 11) = 123
+        WHEN (SELECT COUNT(*) FROM history) = 9
+
+         AND NOT EXISTS (
+             SELECT 1
+             FROM (
+                 VALUES
+                     (10,   0,  17),
+                     (13,  17,  26),
+                     (12,  26,  36),
+                     (5,   36,  73),
+                     (3,   53,  53),
+                     (4,   53,  87),
+                     (2,   87, 117),
+                     (1,  117, 159),
+                     (11, 142, 142)
+             ) AS expected(
+                 id,
+                 balance_after,
+                 balance_after_available
+             )
+             LEFT JOIN history h ON h.id = expected.id
+             WHERE h.id IS NULL
+                OR h.balance_after
+                   IS DISTINCT FROM expected.balance_after
+                OR h.balance_after_available
+                   IS DISTINCT FROM expected.balance_after_available
+         )
+
          AND (SELECT MIN(balance_after) FROM history) >= 0
+         AND (SELECT MIN(balance_after_available) FROM history) >= 0
+
         THEN 'OK card bonus history'
         ELSE 'FAIL card bonus history'
     END AS check_card_history;
