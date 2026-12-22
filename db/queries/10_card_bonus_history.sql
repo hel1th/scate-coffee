@@ -19,8 +19,8 @@ balance_points AS (
         id,
         available_at,
         SUM(points_delta) OVER (
-            ORDER BY available_at
-            RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            ORDER BY available_at, id
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
         ) AS balance_after_available
     FROM movements
 )
@@ -34,7 +34,7 @@ SELECT
     COALESCE((
         SELECT b.balance_after_available
         FROM balance_points b
-        WHERE b.available_at <= m.created_at
+        WHERE (b.available_at, b.id) <= (m.created_at, m.id)
         ORDER BY b.available_at DESC, b.id DESC
         LIMIT 1
     ), 0) AS balance_after,
