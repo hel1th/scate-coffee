@@ -3,15 +3,17 @@ SET LOCAL statement_timeout = '12s';
 DO $$
 DECLARE
     d check_data%ROWTYPE;
-    tag text := current_setting('checks.run');
     items order_item_input[];
 BEGIN
     SELECT * INTO STRICT d FROM check_data;
     items := ARRAY[ROW(d.item,d.qty)::order_item_input];
-    PERFORM set_config('application_name', 'second-' || tag, true);
+    SET LOCAL application_name = 'bonus_second';
     LOOP
         PERFORM pg_stat_clear_snapshot();
-        EXIT WHEN EXISTS (SELECT FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'first-' || tag);
+        EXIT WHEN EXISTS (
+            SELECT FROM pg_stat_activity
+            WHERE datname = current_database() AND application_name = 'bonus_first'
+        );
         PERFORM pg_sleep(0.05);
     END LOOP;
 
