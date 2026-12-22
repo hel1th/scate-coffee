@@ -86,6 +86,7 @@ DECLARE
     v_available BIGINT;
     v_spend INTEGER;
     v_earn INTEGER;
+    v_cancelled_at TIMESTAMPTZ;
 BEGIN
     FOR v_order IN
         SELECT
@@ -107,7 +108,7 @@ BEGIN
             0,
             loyalty_available_balance(
                 v_order.loyalty_card_id,
-                clock_timestamp()
+                v_order.ordered_at
             )
         );
 
@@ -163,6 +164,23 @@ BEGIN
         -- Функция сама создаст необходимые reversal.
         IF v_order.id % 10 = 0 THEN
             PERFORM cancel_order(v_order.id);
+
+            -- Моделируем отмену через 5 минут после покупки.
+            v_cancelled_at := v_order.ordered_at
+                            + INTERVAL '5 minutes';
+
+            -- Переносим сторнирование на историческую дату отмены.
+            UPDATE bonus_movements r
+            SET
+                created_at = v_cancelled_at,
+                available_at = GREATEST(
+                    v_cancelled_at,
+                    orig.available_at
+                )
+            FROM bonus_movements orig
+            WHERE r.order_id = v_order.id
+            AND r.kind = 'reversal'
+            AND orig.id = r.reverses_movement_id;
         END IF;
     END LOOP;
 

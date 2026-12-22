@@ -11,7 +11,11 @@ all_employees AS (
     FROM employees e
     JOIN positions pos ON pos.id = e.position_id
     CROSS JOIN params p
-    WHERE e.hiring_day <= p.end_date
+    WHERE e.hiring_day < p.end_date
+      AND (
+          e.dismissal_date IS NULL
+          OR e.dismissal_date >= p.start_date
+      )
 ),
 year_hours AS (
     SELECT
@@ -20,7 +24,7 @@ year_hours AS (
     FROM v_employee_hours_daily
     CROSS JOIN params p
     WHERE work_date >= p.start_date
-      AND work_date <  p.end_date
+      AND work_date < p.end_date
     GROUP BY employee_id
 ),
 ranked AS (
@@ -29,10 +33,12 @@ ranked AS (
         ae.full_name,
         ROUND(COALESCE(yh.total_hours, 0), 2) AS total_hours,
         ROW_NUMBER() OVER (
-            ORDER BY ROUND(COALESCE(yh.total_hours, 0), 2) DESC, ae.employee_id
+            ORDER BY COALESCE(yh.total_hours, 0) DESC,
+                     ae.employee_id
         ) AS bonus_rank
     FROM all_employees ae
-    LEFT JOIN year_hours yh ON yh.employee_id = ae.employee_id
+    LEFT JOIN year_hours yh
+        ON yh.employee_id = ae.employee_id
 )
 SELECT
     CASE
