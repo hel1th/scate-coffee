@@ -1,64 +1,64 @@
                                                                      QUERY PLAN
 ----------------------------------------------------------------------------------------------------------------------------------------------------
- Sort  (cost=276.03..276.06 rows=11 width=110) (actual time=0.274..0.276 rows=32.00 loops=1)
+ Sort  (cost=276.52..276.55 rows=11 width=110) (actual time=0.298..0.300 rows=32.00 loops=1)
    Sort Key: m.created_at, m.id
    Sort Method: quicksort  Memory: 27kB
-   Buffers: shared hit=57
+   Buffers: shared hit=51
    CTE movements
-     ->  Nested Loop  (cost=8.73..271.54 rows=11 width=41) (actual time=0.026..0.091 rows=32.00 loops=1)
+     ->  Nested Loop  (cost=8.73..271.70 rows=11 width=41) (actual time=0.017..0.059 rows=32.00 loops=1)
            Buffers: shared hit=51
-           ->  Bitmap Heap Scan on orders o  (cost=4.42..67.42 rows=17 width=8) (actual time=0.016..0.017 rows=16.00 loops=1)
+           ->  Bitmap Heap Scan on orders o  (cost=4.42..67.42 rows=17 width=8) (actual time=0.011..0.011 rows=16.00 loops=1)
                  Recheck Cond: (loyalty_card_id = '1'::bigint)
                  Heap Blocks: exact=1
                  Buffers: shared hit=3
-                 ->  Bitmap Index Scan on idx_orders_loyalty_card  (cost=0.00..4.42 rows=17 width=0) (actual time=0.008..0.008 rows=16.00 loops=1)
+                 ->  Bitmap Index Scan on idx_orders_loyalty_card  (cost=0.00..4.42 rows=17 width=0) (actual time=0.005..0.005 rows=16.00 loops=1)
                        Index Cond: (loyalty_card_id = '1'::bigint)
                        Index Searches: 1
                        Buffers: shared hit=2
-           ->  Bitmap Heap Scan on bonus_movements bm  (cost=4.31..11.99 rows=2 width=41) (actual time=0.004..0.004 rows=2.00 loops=16)
+           ->  Bitmap Heap Scan on bonus_movements bm  (cost=4.31..12.00 rows=2 width=41) (actual time=0.002..0.002 rows=2.00 loops=16)
                  Recheck Cond: (order_id = o.id)
                  Heap Blocks: exact=16
                  Buffers: shared hit=48
-                 ->  Bitmap Index Scan on idx_bonus_movements_order  (cost=0.00..4.30 rows=2 width=0) (actual time=0.004..0.004 rows=2.00 loops=16)
+                 ->  Bitmap Index Scan on idx_bonus_movements_order  (cost=0.00..4.30 rows=2 width=0) (actual time=0.002..0.002 rows=2.00 loops=16)
                        Index Cond: (order_id = o.id)
                        Index Searches: 16
                        Buffers: shared hit=32
-   CTE availability
-     ->  WindowAgg  (cost=0.43..0.60 rows=11 width=24) (actual time=0.089..0.097 rows=32.00 loops=1)
-           Window: w1 AS (ORDER BY movements.available_at RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+   CTE balance_points
+     ->  WindowAgg  (cost=0.43..0.63 rows=11 width=24) (actual time=0.097..0.104 rows=32.00 loops=1)
+           Window: w1 AS (ORDER BY movements.available_at, movements.id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
            Storage: Memory  Maximum Storage: 17kB
            Buffers: shared hit=45
-           ->  Sort  (cost=0.41..0.44 rows=11 width=20) (actual time=0.083..0.084 rows=32.00 loops=1)
-                 Sort Key: movements.available_at
+           ->  Sort  (cost=0.41..0.44 rows=11 width=20) (actual time=0.073..0.074 rows=32.00 loops=1)
+                 Sort Key: movements.available_at, movements.id
                  Sort Method: quicksort  Memory: 26kB
                  Buffers: shared hit=45
-                 ->  CTE Scan on movements  (cost=0.00..0.22 rows=11 width=20) (actual time=0.001..0.073 rows=32.00 loops=1)
+                 ->  CTE Scan on movements  (cost=0.00..0.22 rows=11 width=20) (actual time=0.001..0.050 rows=32.00 loops=1)
                        Storage: Memory  Maximum Storage: 19kB
                        Buffers: shared hit=45
-   ->  Hash Join  (cost=0.36..3.70 rows=11 width=110) (actual time=0.152..0.255 rows=32.00 loops=1)
-         Hash Cond: (m.id = a.id)
+   ->  Hash Join  (cost=0.36..4.00 rows=11 width=110) (actual time=0.181..0.291 rows=32.00 loops=1)
+         Hash Cond: (m.id = b.id)
          Buffers: shared hit=51
-         ->  CTE Scan on movements m  (cost=0.00..0.22 rows=11 width=94) (actual time=0.028..0.030 rows=32.00 loops=1)
+         ->  CTE Scan on movements m  (cost=0.00..0.22 rows=11 width=94) (actual time=0.019..0.020 rows=32.00 loops=1)
                Storage: Memory  Maximum Storage: 19kB
                Buffers: shared hit=6
-         ->  Hash  (cost=0.22..0.22 rows=11 width=16) (actual time=0.107..0.107 rows=32.00 loops=1)
+         ->  Hash  (cost=0.22..0.22 rows=11 width=16) (actual time=0.122..0.123 rows=32.00 loops=1)
                Buckets: 1024  Batches: 1  Memory Usage: 10kB
                Buffers: shared hit=45
-               ->  CTE Scan on availability a  (cost=0.00..0.22 rows=11 width=16) (actual time=0.089..0.102 rows=32.00 loops=1)
+               ->  CTE Scan on balance_points b  (cost=0.00..0.22 rows=11 width=16) (actual time=0.098..0.110 rows=32.00 loops=1)
                      Storage: Memory  Maximum Storage: 18kB
                      Buffers: shared hit=45
          SubPlan 3
-           ->  Limit  (cost=0.27..0.27 rows=1 width=24) (actual time=0.003..0.003 rows=0.97 loops=32)
-                 ->  Sort  (cost=0.27..0.28 rows=4 width=24) (actual time=0.003..0.003 rows=0.97 loops=32)
-                       Sort Key: a2.available_at DESC, a2.id DESC
+           ->  Limit  (cost=0.30..0.30 rows=1 width=24) (actual time=0.003..0.004 rows=0.94 loops=32)
+                 ->  Sort  (cost=0.30..0.31 rows=4 width=24) (actual time=0.003..0.003 rows=0.94 loops=32)
+                       Sort Key: b_1.available_at DESC, b_1.id DESC
                        Sort Method: top-N heapsort  Memory: 25kB
-                       ->  CTE Scan on availability a2  (cost=0.00..0.25 rows=4 width=24) (actual time=0.000..0.001 rows=16.00 loops=32)
-                             Filter: (available_at <= m.created_at)
-                             Rows Removed by Filter: 16
+                       ->  CTE Scan on balance_points b_1  (cost=0.00..0.28 rows=4 width=24) (actual time=0.000..0.002 rows=15.00 loops=32)
+                             Filter: (ROW(available_at, id) <= ROW(m.created_at, m.id))
+                             Rows Removed by Filter: 17
                              Storage: Memory  Maximum Storage: 18kB
  Planning:
-   Buffers: shared hit=282
- Planning Time: 0.693 ms
- Execution Time: 0.354 ms
+   Buffers: shared hit=14
+ Planning Time: 0.413 ms
+ Execution Time: 0.363 ms
 (60 rows)
 

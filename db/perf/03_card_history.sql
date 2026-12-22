@@ -14,13 +14,13 @@ movements AS (
     CROSS JOIN params p
     WHERE o.loyalty_card_id = p.card_id
 ),
-availability AS (
+balance_points AS (
     SELECT
         id,
         available_at,
         SUM(points_delta) OVER (
-            ORDER BY available_at
-            RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+            ORDER BY available_at, id
+            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
         ) AS balance_after_available
     FROM movements
 )
@@ -32,13 +32,13 @@ SELECT
     m.created_at,
     m.available_at,
     COALESCE((
-        SELECT a2.balance_after_available
-        FROM availability a2
-        WHERE a2.available_at <= m.created_at
-        ORDER BY a2.available_at DESC, a2.id DESC
+        SELECT b.balance_after_available
+        FROM balance_points b
+        WHERE (b.available_at, b.id) <= (m.created_at, m.id)
+        ORDER BY b.available_at DESC, b.id DESC
         LIMIT 1
     ), 0) AS balance_after,
-    a.balance_after_available
+    b.balance_after_available
 FROM movements m
-JOIN availability a ON a.id = m.id
+JOIN balance_points b ON b.id = m.id
 ORDER BY m.created_at, m.id;
