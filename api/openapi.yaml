@@ -1,16 +1,45 @@
 openapi: 3.0.3
 info:
   title: Coffee Shop API
-  version: 0.2.0
-  description: Управление меню и заказами сети кофеен.
+  version: 0.4.0
+  description: Управление меню, заказами и картами лояльности сети кофеен. Отчёты о продажах.
 
 tags:
   - name: Menu
     description: Каталог позиций меню.
   - name: Orders
     description: Оформление, просмотр и отмена заказов.
+  - name: LoyaltyCards
+    description: Карты лояльности и бонусные операции.
+  - name: Reports
+    description: Продажи за период по московскому времени. Денежные суммы в копейках.
 
 paths:
+  /health:
+    get:
+      operationId: checkHealth
+      summary: Проверить состояние HTTP-сервиса
+      responses:
+        '200':
+          $ref: '#/components/responses/ServiceOK'
+
+  /ready:
+    get:
+      operationId: checkReadiness
+      summary: Проверить подключение к PostgreSQL
+      responses:
+        '200':
+          $ref: '#/components/responses/ServiceOK'
+        '503':
+          description: База данных недоступна.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: database_unavailable
+                message: База данных недоступна.
+
   /menu:
     get:
       tags: [Menu]
@@ -36,19 +65,8 @@ paths:
             type: string
             enum: [asc, desc]
             default: asc
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: offset
-          in: query
-          schema:
-            type: integer
-            minimum: 0
-            default: 0
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
       responses:
         '200':
           description: Страница списка. Если позиций нет, возвращается пустой массив.
@@ -84,6 +102,10 @@ paths:
                 $ref: '#/components/schemas/MenuItem'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/MenuNameTaken'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -121,6 +143,10 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/MenuItemNotFound'
+        '409':
+          $ref: '#/components/responses/MenuNameTaken'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/InternalError'
     delete:
@@ -145,7 +171,7 @@ paths:
                 $ref: '#/components/schemas/ApiError'
               example:
                 code: menu_item_in_use
-                message: Позицию можно снять с продажи.
+                message: Позиция входит в заказ. Её можно снять с продажи.
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -184,19 +210,8 @@ paths:
             type: string
             enum: [asc, desc]
             default: desc
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: offset
-          in: query
-          schema:
-            type: integer
-            minimum: 0
-            default: 0
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
       responses:
         '200':
           description: Страница сводок по заказам. При отсутствии заказов возвращается пустой массив.
@@ -215,8 +230,11 @@ paths:
       operationId: createOrder
       summary: Оформить заказ
       description: >
+        Каждую позицию меню указывают один раз с нужным количеством.
         Сервер фиксирует актуальные цены, рассчитывает суммы и сохраняет заказ,
-        позиции и бонусные операции в одной транзакции. Оформление не идемпотентно.
+        позиции и бонусные операции в одной транзакции. При списании учитывается
+        только доступный баланс. Баллы за новый заказ становятся доступны через
+        час после оформления, если заказ не отменён. Оформление не идемпотентно.
         Повтор отправки после тайм-аута может создать второй заказ.
       requestBody:
         required: true
@@ -255,30 +273,57 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Order'
-              example:
-                id: 101
-                store_id: 1
-                status: completed
-                ordered_at: '2026-12-02T11:30:00+03:00'
-                subtotal_kopecks: 50000
-                discount_kopecks: 0
-                total_kopecks: 50000
-                points_spent: 0
-                points_earned: 0
-                items:
-                  - id: 201
-                    menu_item_id: 42
-                    quantity: 2
-                    unit_price_kopecks: 25000
+              examples:
+                withoutCard:
+                  summary: Заказ без карты
+                  value:
+                    id: 101
+                    store_id: 1
+                    status: completed
+                    ordered_at: '2026-12-02T11:30:00+03:00'
+                    subtotal_kopecks: 50000
+                    discount_kopecks: 0
+                    total_kopecks: 50000
+                    points_spent: 0
+                    points_to_earn: 0
+                    points_available_at: null
+                    items:
+                      - id: 201
+                        menu_item_id: 42
+                        quantity: 2
+                        unit_price_kopecks: 25000
+                withCard:
+                  summary: Заказ с отложенным начислением баллов
+                  value:
+                    id: 102
+                    store_id: 1
+                    loyalty_card_id: 7
+                    status: completed
+                    ordered_at: '2026-12-02T11:30:00+03:00'
+                    subtotal_kopecks: 50000
+                    discount_kopecks: 10000
+                    total_kopecks: 40000
+                    points_spent: 100
+                    points_to_earn: 20
+                    points_available_at: '2026-12-02T12:30:00+03:00'
+                    items:
+                      - id: 202
+                        menu_item_id: 42
+                        quantity: 2
+                        unit_price_kopecks: 25000
         '400':
           $ref: '#/components/responses/BadRequest'
         '409':
-          description: Позиция снята с продажи или баллов на карте недостаточно.
+          description: Точка закрыта, позиция снята с продажи или доступных баллов на карте недостаточно.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiError'
               examples:
+                closedStore:
+                  value:
+                    code: store_closed
+                    message: Точка закрыта.
                 unavailableItem:
                   value:
                     code: menu_item_unavailable
@@ -288,14 +333,7 @@ paths:
                     code: insufficient_points
                     message: На карте недостаточно баллов для списания.
         '415':
-          description: Для тела запроса требуется Content-Type application/json.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiError'
-              example:
-                code: unsupported_media_type
-                message: Отправьте запрос в формате application/json.
+          $ref: '#/components/responses/UnsupportedMediaType'
         '422':
           description: >
             Допустимые коды ошибки: store_not_found, menu_item_not_found,
@@ -336,7 +374,12 @@ paths:
       summary: Отменить оформленный заказ
       description: >
         Отмена меняет статус и сторнирует бонусные операции одной транзакцией.
-        Состав, цены и суммы при оформлении сохраняются в истории.
+        Списанные при оформлении баллы возвращаются сразу. При отмене до срока
+        начисления баллы за заказ так и не становятся доступны. Если баллы уже
+        стали доступны, начисление сторнируется сразу. Если после возврата списанных
+        баллов и сторно начисления баланс оказался бы отрицательным, сервер
+        отклоняет отмену целиком. Исходные позиции, цены, суммы и параметры
+        начисления сохраняются в истории.
         Повторная отмена возвращает конфликт без изменения данных.
       responses:
         '200':
@@ -367,8 +410,321 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /loyalty-cards:
+    get:
+      tags: [LoyaltyCards]
+      operationId: listLoyaltyCards
+      summary: Получить карты с сортировкой по id
+      parameters:
+        - name: card_number
+          in: query
+          description: Точное совпадение номера карты.
+          schema:
+            $ref: '#/components/schemas/CardNumber'
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: asc
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Страница карт.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LoyaltyCard'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [LoyaltyCards]
+      operationId: createLoyaltyCard
+      summary: Зарегистрировать карту
+      requestBody:
+        $ref: '#/components/requestBodies/CardWrite'
+      responses:
+        '201':
+          description: Карта зарегистрирована.
+          headers:
+            Location:
+              required: true
+              schema:
+                type: string
+                example: /loyalty-cards/7
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoyaltyCard'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/CardNumberTaken'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /loyalty-cards/{id}:
+    parameters:
+      - $ref: '#/components/parameters/CardId'
+    get:
+      tags: [LoyaltyCards]
+      operationId: getLoyaltyCard
+      summary: Получить карту
+      responses:
+        '200':
+          $ref: '#/components/responses/CardFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/CardNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags: [LoyaltyCards]
+      operationId: updateLoyaltyCard
+      summary: Заменить данные карты
+      description: Если дата рождения пропущена или равна null, она очищается.
+      requestBody:
+        $ref: '#/components/requestBodies/CardWrite'
+      responses:
+        '200':
+          $ref: '#/components/responses/CardFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/CardNotFound'
+        '409':
+          $ref: '#/components/responses/CardNumberTaken'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [LoyaltyCards]
+      operationId: deleteLoyaltyCard
+      summary: Удалить карту без заказов
+      responses:
+        '204':
+          description: Карта удалена.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/CardNotFound'
+        '409':
+          description: Карта привязана к заказу, в том числе отменённому.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiError'
+              example:
+                code: loyalty_card_in_use
+                message: Карта привязана к заказу.
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /loyalty-cards/{id}/balance:
+    parameters:
+      - $ref: '#/components/parameters/CardId'
+    get:
+      tags: [LoyaltyCards]
+      operationId: getCardBalance
+      summary: Получить доступный баланс карты
+      responses:
+        '200':
+          description: Баллы, доступные для списания на момент запроса.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [loyalty_card_id, available_points]
+                properties:
+                  loyalty_card_id:
+                    $ref: '#/components/schemas/LoyaltyCardId'
+                  available_points:
+                    type: integer
+                    format: int64
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/CardNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /loyalty-cards/{id}/movements:
+    parameters:
+      - $ref: '#/components/parameters/CardId'
+    get:
+      tags: [LoyaltyCards]
+      operationId: listCardMovements
+      summary: Получить историю начислений, списаний и сторно
+      description: >
+        Включает запланированные начисления. Сортировка по available_at и id в одном направлении.
+        Баланс учитывает операции до выбранного периода. Операции с одинаковым available_at
+        вступают в силу одновременно и показывают общий итог.
+      parameters:
+        - name: available_from
+          in: query
+          description: Начало периода доступности включительно.
+          schema:
+            type: string
+            format: date-time
+        - name: available_to
+          in: query
+          description: Конец периода исключительно. Должен быть позже начала.
+          schema:
+            type: string
+            format: date-time
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Страница операций карты.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BonusMovement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/CardNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reports/average-check:
+    get:
+      tags: [Reports]
+      operationId: averageCheck
+      summary: Средний чек по точкам
+      description: Учитывает только завершённые заказы, вычитает списанные баллы. Сортировка по убыванию выручки, затем по id точки.
+      parameters:
+        - $ref: '#/components/parameters/ReportFrom'
+        - $ref: '#/components/parameters/ReportTo'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Страница отчёта. Показатели рассчитаны до разбиения на страницы.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AverageCheck'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reports/weekly-dynamics:
+    get:
+      tags: [Reports]
+      operationId: weeklyDynamics
+      summary: Недельная динамика выручки
+      description: По данным последнего обновления mv_daily_revenue. Семидневные интервалы от from, последний может быть короче. Все точки, включая недели без продаж. Сначала новые недели, затем по месту и id точки.
+      parameters:
+        - $ref: '#/components/parameters/ReportFrom'
+        - $ref: '#/components/parameters/ReportTo'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Страница отчёта. Показатели рассчитаны до разбиения на страницы.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WeeklyDynamics'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reports/pareto:
+    get:
+      tags: [Reports]
+      operationId: pareto
+      summary: Позиции, дающие первые 80% продаж точки
+      description: Суммы по ценам при продаже до скидки. Сортировка по убыванию суммы, затем по id позиции. Включает позицию, на которой доля достигла 80%. При отсутствии продаж возвращает пустой массив.
+      parameters:
+        - $ref: '#/components/parameters/ReportFrom'
+        - $ref: '#/components/parameters/ReportTo'
+        - name: store_id
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/StoreId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Страница отчёта. Показатели рассчитаны до разбиения на страницы.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ParetoItem'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
 components:
   parameters:
+    ReportFrom:
+      name: from
+      in: query
+      required: true
+      description: Первый день периода включительно по Москве.
+      schema:
+        type: string
+        format: date
+    ReportTo:
+      name: to
+      in: query
+      required: true
+      description: Конец периода по Москве, не включается. Должен быть позже from.
+      schema:
+        type: string
+        format: date
+    CardId:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/LoyaltyCardId'
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Offset:
+      name: offset
+      in: query
+      schema:
+        type: integer
+        format: int64
+        minimum: 0
+        default: 0
     OrderId:
       name: id
       in: path
@@ -377,6 +733,16 @@ components:
         $ref: '#/components/schemas/OrderId'
 
   requestBodies:
+    CardWrite:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/CardInput'
+          example:
+            card_number: '000123'
+            holder_name: Ирина
+            birth_date: '2000-02-29'
     MenuItemWrite:
       required: true
       content:
@@ -390,6 +756,41 @@ components:
             is_available: true
 
   responses:
+    CardFound:
+      description: Данные карты.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/LoyaltyCard'
+    CardNotFound:
+      description: Карта лояльности не найдена.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: loyalty_card_not_found
+            message: Карта лояльности не найдена.
+    CardNumberTaken:
+      description: Номер уже зарегистрирован.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: card_number_taken
+            message: Карта с таким номером уже существует.
+    ServiceOK:
+      description: Проверка пройдена.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [status]
+            properties:
+              status:
+                type: string
+                enum: [ok]
     OrderFound:
       description: Оформленный или отменённый заказ с позициями.
       content:
@@ -420,6 +821,24 @@ components:
           example:
             code: invalid_request
             message: Цена должна быть неотрицательной.
+    MenuNameTaken:
+      description: Позиция с таким названием уже существует.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: menu_name_taken
+            message: Позиция с таким названием уже существует.
+    UnsupportedMediaType:
+      description: Требуется Content-Type application/json.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            code: unsupported_media_type
+            message: Отправьте запрос в формате application/json.
     MenuItemNotFound:
       description: Позиция меню не найдена.
       content:
@@ -440,6 +859,71 @@ components:
             message: Внутренняя ошибка сервера.
 
   schemas:
+    Percent:
+      type: number
+      minimum: 0
+      maximum: 100
+      description: Доля в процентах с округлением до сотых.
+    AverageCheck:
+      type: object
+      required: [store_id, store_name, total_revenue_kopecks, orders_count, avg_check_kopecks, revenue_share_percent]
+      properties:
+        store_id:
+          $ref: '#/components/schemas/StoreId'
+        store_name:
+          type: string
+        total_revenue_kopecks:
+          $ref: '#/components/schemas/AmountKopecks'
+        orders_count:
+          type: integer
+          format: int64
+          minimum: 1
+        avg_check_kopecks:
+          $ref: '#/components/schemas/AmountKopecks'
+        revenue_share_percent:
+          $ref: '#/components/schemas/Percent'
+    WeeklyDynamics:
+      type: object
+      required: [week_start, store_id, store_name, weekly_revenue_kopecks, prev_week_revenue_kopecks, revenue_diff_kopecks, store_rank]
+      properties:
+        week_start:
+          type: string
+          format: date
+        store_id:
+          $ref: '#/components/schemas/StoreId'
+        store_name:
+          type: string
+        weekly_revenue_kopecks:
+          $ref: '#/components/schemas/AmountKopecks'
+        prev_week_revenue_kopecks:
+          type: integer
+          format: int64
+          nullable: true
+          description: Выручка предыдущей недели в копейках. В первой неделе периода null.
+        revenue_diff_kopecks:
+          type: integer
+          format: int64
+          nullable: true
+          description: Разница с предыдущей неделей в копейках. В первой неделе периода null.
+        store_rank:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Место точки по выручке за неделю. При равной выручке места совпадают.
+    ParetoItem:
+      type: object
+      required: [menu_item_id, menu_item_name, total_revenue_kopecks, share_percent, cumulative_percent]
+      properties:
+        menu_item_id:
+          $ref: '#/components/schemas/MenuItemId'
+        menu_item_name:
+          type: string
+        total_revenue_kopecks:
+          $ref: '#/components/schemas/AmountKopecks'
+        share_percent:
+          $ref: '#/components/schemas/Percent'
+        cumulative_percent:
+          $ref: '#/components/schemas/Percent'
     MenuItemId:
       type: integer
       format: int64
@@ -449,6 +933,7 @@ components:
       type: integer
       format: int64
       minimum: 0
+      maximum: 9999999999
       description: Цена в копейках.
       example: 25000
     MenuItem:
@@ -459,12 +944,14 @@ components:
           $ref: '#/components/schemas/MenuItemId'
         name:
           type: string
+          maxLength: 100
           example: Капучино
         description:
           type: string
           example: Эспрессо с молоком, 250 мл.
         nutrition_facts:
           type: string
+          maxLength: 100
         price_kopecks:
           $ref: '#/components/schemas/MenuPrice'
         is_available:
@@ -476,11 +963,13 @@ components:
       properties:
         name:
           type: string
+          maxLength: 100
           pattern: '\S'
         description:
           type: string
         nutrition_facts:
           type: string
+          maxLength: 100
         price_kopecks:
           $ref: '#/components/schemas/MenuPrice'
         is_available:
@@ -500,6 +989,70 @@ components:
       format: int64
       minimum: 1
       example: 7
+    CardNumber:
+      type: string
+      pattern: '\S'
+      maxLength: 20
+    CardInput:
+      type: object
+      additionalProperties: false
+      required: [card_number, holder_name]
+      properties:
+        card_number:
+          $ref: '#/components/schemas/CardNumber'
+        holder_name:
+          type: string
+          pattern: '\S'
+          maxLength: 150
+        birth_date:
+          type: string
+          format: date
+          nullable: true
+    LoyaltyCard:
+      type: object
+      required: [id, card_number, holder_name]
+      properties:
+        id:
+          $ref: '#/components/schemas/LoyaltyCardId'
+        card_number:
+          $ref: '#/components/schemas/CardNumber'
+        holder_name:
+          type: string
+          pattern: '\S'
+          maxLength: 150
+        birth_date:
+          type: string
+          format: date
+          nullable: true
+    BonusMovement:
+      type: object
+      required: [id, order_id, kind, points_delta, created_at, available_at, balance_after]
+      properties:
+        id:
+          type: integer
+          format: int64
+        order_id:
+          $ref: '#/components/schemas/OrderId'
+        kind:
+          type: string
+          enum: [earn, spend, reversal]
+        points_delta:
+          type: integer
+          format: int32
+        created_at:
+          type: string
+          format: date-time
+        available_at:
+          type: string
+          format: date-time
+        reverses_movement_id:
+          type: integer
+          format: int64
+          description: Идентификатор исходного движения для сторно.
+        balance_after:
+          type: integer
+          format: int64
+          description: Остаток на момент available_at с учётом всех записанных операций карты.
     OrderStatus:
       type: string
       enum: [completed, cancelled]
@@ -562,7 +1115,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/OrderSummary'
         - type: object
-          required: [subtotal_kopecks, discount_kopecks, points_spent, points_earned, items]
+          required: [subtotal_kopecks, discount_kopecks, points_spent, points_to_earn, points_available_at, items]
           properties:
             loyalty_card_id:
               $ref: '#/components/schemas/LoyaltyCardId'
@@ -579,11 +1132,20 @@ components:
               format: int32
               minimum: 0
               description: Сколько баллов списано при оформлении.
-            points_earned:
+            points_to_earn:
               type: integer
               format: int32
               minimum: 0
-              description: Сколько баллов начислено при оформлении.
+              description: Количество баллов, запланированное при оформлении. Для заказа без начисления равно 0.
+            points_available_at:
+              type: string
+              format: date-time
+              nullable: true
+              description: >
+                Время, с которого баллы за заказ доступны для списания при статусе
+                completed. Равно ordered_at плюс один час. Для заказа без начисления
+                равно null. У отменённого заказа поле сохраняет исходное время для
+                истории.
             items:
               type: array
               minItems: 1
@@ -615,13 +1177,18 @@ components:
             - invalid_request
             - menu_item_not_found
             - menu_item_in_use
+            - menu_name_taken
             - internal_error
+            - database_unavailable
             - order_not_found
             - store_not_found
+            - store_closed
             - loyalty_card_not_found
             - loyalty_card_required
             - menu_item_unavailable
             - insufficient_points
+            - card_number_taken
+            - loyalty_card_in_use
             - discount_exceeds_subtotal
             - unsupported_media_type
             - order_already_cancelled

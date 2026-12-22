@@ -1,10 +1,20 @@
+x-postgres-client: &postgres-client
+  PGHOST: postgres
+  PGPORT: "5432"
+  PGDATABASE: ${POSTGRES_DB:-coffee_shop}
+  PGUSER: ${POSTGRES_USER:-coffee_shop}
+  PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+  PGSSLMODE: disable
+
 services:
   postgres:
     image: postgres:${POSTGRES_VER:-18}
     environment:
+      <<: *postgres-client
+      PGHOST: 127.0.0.1
       POSTGRES_DB: ${POSTGRES_DB:-coffee_shop}
       POSTGRES_USER: ${POSTGRES_USER:-coffee_shop}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-coffee_shop}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
     volumes:
@@ -15,6 +25,48 @@ services:
       timeout: 3s
       retries: 15
       start_period: 10s
+
+  migrate:
+    image: ghcr.io/pressly/goose:v${GOOSE_VER:-3.30.0}
+    environment:
+      <<: *postgres-client
+      GOOSE_DRIVER: postgres
+      GOOSE_DBSTRING: sslmode=disable
+    volumes:
+      - ./migrations:/migrations:ro
+    command: ["-dir", "/migrations", "up"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api-login:
+    image: postgres:${POSTGRES_VER:-18}
+    environment:
+      <<: *postgres-client
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?Set API_DB_PASSWORD in .env}
+    volumes:
+      - ./db/api_login.sql:/api_login.sql:ro
+    command: ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "/api_login.sql"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  api:
+    build: .
+    environment:
+      <<: *postgres-client
+      PGUSER: coffee_api
+      PGPASSWORD: ${API_DB_PASSWORD:?Set API_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    depends_on:
+      api-login:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
 
 volumes:
   postgres_data:
